@@ -21,7 +21,10 @@ def run_pdf_cleaner(path_str: str):
             pdf_files = [target_path]
             output_dir = target_path.parent
         elif target_path.is_dir():
-            pdf_files = [p for p in target_path.glob("*.pdf") if p.is_file() and not p.name.startswith("~$")]
+            pdf_files = sorted(
+                (p for p in target_path.glob("*.pdf") if p.is_file() and not p.name.startswith("~$")),
+                key=lambda x: x.name.lower(),
+            )
             output_dir = target_path / "已去边"
             if pdf_files and not output_dir.exists():
                 output_dir.mkdir()
@@ -32,11 +35,20 @@ def run_pdf_cleaner(path_str: str):
             return {"status": "error", "msg": "未找到任何 PDF 文件！"}
 
         bridge.update_terminal(f"[*] 共找到 {len(pdf_files)} 个 PDF 文件，准备处理...")
-        
+
         success_count = 0
+        failed_files = []
+        last_output_path = None
         for idx, pdf_path in enumerate(pdf_files):
+            if bridge.is_cancelled():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已完成 {success_count}/{len(pdf_files)} 个）",
+                    "data": {"output_path": str(output_dir)},
+                }
+            bridge.update_progress(idx, len(pdf_files), f"去黑边 {pdf_path.name} ({idx + 1}/{len(pdf_files)})")
             bridge.update_terminal(f"[*] 正在处理 ({idx + 1}/{len(pdf_files)}): {pdf_path.name}")
-            
+
             if target_path.is_file():
                 out_name = f"{pdf_path.stem}_去边{pdf_path.suffix}"
                 out_path = output_dir / out_name
@@ -46,6 +58,8 @@ def run_pdf_cleaner(path_str: str):
             doc = None
             try:
                 doc = fitz.open(str(pdf_path))
+                if getattr(doc, "needs_pass", False):
+                    raise ValueError("PDF 已加密，请先解密后再去黑边")
                 total_pages = len(doc)
 
                 for page_num in range(total_pages):
@@ -56,13 +70,9 @@ def run_pdf_cleaner(path_str: str):
                     page = doc[page_num]
                     page.set_cropbox(page.mediabox)
 
-                    pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
-                    img_data = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)
-
-                    if pix.n >= 3:
-                        gray = cv2.cvtColor(img_data, cv2.COLOR_RGB2GRAY)
-                    else:
-                        gray = img_data
+                    # 直接以灰度无透明通道渲染，避免 RGBA/CMYK/Gray+Alpha 触发 OpenCV 通道数断言崩溃并减少 3 倍内存占用
+                    pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), colorspace=fitz.csGRAY, alpha=False)
+                    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w)
 
                     thresh = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 51, 15)
                     contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -75,7 +85,8 @@ def run_pdf_cleaner(path_str: str):
 
                     for cnt in contours:
                         x, y, w, h = cv2.boundingRect(cnt)
-                        if w * h < 15: continue
+                        if w * h < 15:
+                            continue
                         if (x <= edge_dist_x or (x + w) >= (w_img - edge_dist_x) or
                             y <= edge_dist_y or (y + h) >= (h_img - edge_dist_y)):
                             continue
@@ -87,15 +98,16 @@ def run_pdf_cleaner(path_str: str):
                         min_y, max_y = min(valid_y), max(valid_y)
 
                         scale = 2.0
-                        pdf_min_x = max(0, min_x / scale - 5)
-                        pdf_max_x = min(page.rect.width, max_x / scale + 5)
-                        pdf_min_y = max(0, min_y / scale - 5)
-                        pdf_max_y = min(page.rect.height, max_y / scale + 5)
+                        rx0, ry0, rx1, ry1 = page.rect
+                        pdf_min_x = max(rx0, rx0 + min_x / scale - 5)
+                        pdf_max_x = min(rx1, rx0 + max_x / scale + 5)
+                        pdf_min_y = max(ry0, ry0 + min_y / scale - 5)
+                        pdf_max_y = min(ry1, ry0 + max_y / scale + 5)
 
-                        r_top = fitz.Rect(0, 0, page.rect.width, pdf_min_y)
-                        r_bottom = fitz.Rect(0, pdf_max_y, page.rect.width, page.rect.height)
-                        r_left = fitz.Rect(0, pdf_min_y, pdf_min_x, pdf_max_y)
-                        r_right = fitz.Rect(pdf_max_x, pdf_min_y, page.rect.width, pdf_max_y)
+                        r_top = fitz.Rect(rx0, ry0, rx1, pdf_min_y)
+                        r_bottom = fitz.Rect(rx0, pdf_max_y, rx1, ry1)
+                        r_left = fitz.Rect(rx0, pdf_min_y, pdf_min_x, pdf_max_y)
+                        r_right = fitz.Rect(pdf_max_x, pdf_min_y, rx1, pdf_max_y)
 
                         for r in [r_top, r_bottom, r_left, r_right]:
                             if r.width > 0 and r.height > 0:
@@ -111,14 +123,35 @@ def run_pdf_cleaner(path_str: str):
                     temporary_pdf = Path(tmpdir) / "result.pdf"
                     doc.save(str(temporary_pdf))
                     out_path = publish_output(temporary_pdf, out_path)
+
+                success_count += 1
+                last_output_path = out_path
+                bridge.update_terminal(f"  └─ ✅ 保存成功: {out_path.name}")
+            except Exception as file_err:
+                failed_files.append(f"{pdf_path.name}: {file_err}")
+                bridge.update_terminal(f"  └─ [x] 处理失败: {pdf_path.name} - {file_err}")
+                if target_path.is_file():
+                    return {"status": "error", "msg": str(file_err)}
             finally:
                 if doc is not None:
                     doc.close()
 
-            success_count += 1
-            bridge.update_terminal(f"  └─ ✅ 保存成功: {out_path.name}")
+        if success_count == 0:
+            return {"status": "error", "msg": f"全部文件去边失败：{failed_files[0] if failed_files else '未知错误'}"}
 
-        return {"status": "success", "msg": f"🎉 执行完毕！成功去边 {success_count}/{len(pdf_files)} 个文件。"}
+        output_ref = str(last_output_path if target_path.is_file() else output_dir)
+        if failed_files:
+            return {
+                "status": "partial",
+                "msg": f"部分完成：成功去边 {success_count}/{len(pdf_files)} 个，失败 {len(failed_files)} 个。",
+                "data": {"output_path": output_ref},
+            }
+
+        return {
+            "status": "success",
+            "msg": f"执行完毕！成功去边 {success_count}/{len(pdf_files)} 个文件。",
+            "data": {"output_path": output_ref},
+        }
     except Exception as e:
         import traceback
         traceback.print_exc()

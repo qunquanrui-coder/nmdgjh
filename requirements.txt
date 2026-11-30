@@ -1,5 +1,5 @@
 PyInstaller>=6.10,<7
-pywebview>=5.4,<6
+pywebview>=5.4,<7
 pywin32>=307,<309
 pymupdf>=1.24,<1.27
 pandas>=2.2,<2.3

@@ -31,6 +31,11 @@ try:
 except ImportError:
     fitz = None
 
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
 
 # --- 强制重定向 COM 缓存目录 ---
 _gen_path = Path(tempfile.gettempdir()) / "gen_py"
@@ -113,8 +118,13 @@ def page_looks_visually_blank(
     if not samples:
         return True
 
-    dark_pixels = sum(1 for b in samples if b < gray_threshold)
-    coverage = dark_pixels / len(samples)
+    if np is not None:
+        arr = np.frombuffer(samples, dtype=np.uint8)
+        dark_pixels = int(np.count_nonzero(arr < gray_threshold))
+        coverage = dark_pixels / arr.size
+    else:
+        dark_pixels = sum(1 for b in samples if b < gray_threshold)
+        coverage = dark_pixels / len(samples)
     return coverage < coverage_limit
 
 
@@ -444,7 +454,12 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
 
         heartbeat_state["stage"] = "打开文档"
         safe_update_terminal(f"[*] [{word_path.name}] 正在打开文档...")
-        doc = word.Documents.Open(str(word_path))
+        doc = word.Documents.Open(
+            str(word_path),
+            ConfirmConversions=False,
+            ReadOnly=False,
+            PasswordDocument="",
+        )
 
         heartbeat_state["stage"] = "重新分页"
         safe_update_terminal(f"[*] [{word_path.name}] 正在重新分页，文档较大时可能需要较久...")
@@ -459,12 +474,16 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
         safe_update_terminal(f"[*] [{word_path.name}] 共检测到 {total_pages} 页，开始动态扫描空白页...")
 
         i = total_pages
+        current_total = total_pages
+        needs_repaginate = False
         while i >= 1:
-            try:
-                doc.Repaginate()
-                current_total = max(1, int(doc.ComputeStatistics(2)))
-            except Exception:
-                current_total = max(i, 1)
+            if needs_repaginate:
+                try:
+                    doc.Repaginate()
+                    current_total = max(1, int(doc.ComputeStatistics(2)))
+                except Exception:
+                    current_total = max(i, 1)
+                needs_repaginate = False
 
             if i > current_total:
                 i = current_total
@@ -515,6 +534,7 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
                 ok, detail = fix_manual_layout_blank_page(doc, page_range)
                 if ok:
                     fixed_manual_pages.append(i)
+                    needs_repaginate = True
                     safe_update_terminal(f"[*] [{word_path.name}] 第 {i} 页为空白页，原因=手动分页符；{detail}")
                 else:
                     kept_layout_pages.append((i, "manual_page_break"))
@@ -539,6 +559,7 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
             try:
                 page_range.Delete()
                 deleted_pages.append(i)
+                needs_repaginate = True
                 safe_update_terminal(f"[*] [{word_path.name}] 已删除纯空白页: 第 {i} 页")
             except Exception as e:
                 safe_update_terminal(f"⚠️ [{word_path.name}] 第 {i} 页删除失败，跳过: {e}")
@@ -636,9 +657,18 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
 
         total_changed = 0
         processed = 0
+        failed_files = []
+        error_statuses = {"文件受损/加密", "处理失败", "依赖缺失", "备份失败，已跳过"}
 
-        for f in files:
+        for idx, f in enumerate(files, 1):
+            if bridge.is_cancelled():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已处理 {processed}/{len(files)} 个文件，累计处理 {total_changed} 页）",
+                    "data": {"output_path": str(root if root.is_dir() else root.parent)},
+                }
             processed += 1
+            bridge.update_progress(idx - 1, len(files), f"扫描 {f.name} ({idx}/{len(files)})")
             safe_update_terminal(f"[*] 开始处理: {f.name}")
 
             if f.suffix.lower() == ".pdf":
@@ -648,15 +678,33 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
 
             total_changed += len(changed_pages)
 
+            if status_text in error_statuses:
+                failed_files.append(f"{f.name} ({status_text})")
+
             if changed_pages:
                 safe_update_terminal(f"[√] {f.name}: {status_text} | 处理页码: {', '.join(map(str, changed_pages))}")
             else:
                 safe_update_terminal(f"[*] {f.name}: {status_text}")
+            bridge.update_progress(idx, len(files), f"已完成 {idx}/{len(files)}")
+
+        output_ref = str(root if root.is_dir() else root.parent)
+        if failed_files and len(failed_files) == processed:
+            return {
+                "status": "error",
+                "msg": f"全部 {processed} 个文件处理失败：{failed_files[0]}",
+                "data": {"output_path": output_ref},
+            }
+        if failed_files:
+            return {
+                "status": "partial",
+                "msg": f"部分完成：共 {processed} 个文件，失败 {len(failed_files)} 个，累计处理 {total_changed} 页",
+                "data": {"output_path": output_ref},
+            }
 
         return {
             "status": "success",
             "msg": f"处理完成，共 {processed} 个文件，累计处理 {total_changed} 页",
-            "data": None,
+            "data": {"output_path": output_ref},
         }
 
     except Exception as e:

@@ -206,11 +206,18 @@ def run_word2pdf(
         failed_items: List[str] = []
 
         for i, src in enumerate(files, 1):
+            if bridge.is_cancelled():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已完成 {success_count}/{len(files)} 个）",
+                    "data": {"output_path": str(root if root.is_dir() else root.parent)},
+                }
             tmp_out: Optional[Path] = None
             keep_tmp = False
             heartbeat_state = {"stage": "准备转换", "current": i, "total": len(files)}
             stop_event, heartbeat_thread = _start_heartbeat(src.name, heartbeat_state)
 
+            bridge.update_progress(i - 1, len(files), f"导出 {src.name} ({i}/{len(files)})")
             bridge.update_terminal(f"[*] 转换中 ({i}/{len(files)}): {src.name}")
 
             out = src.with_suffix(".pdf")
@@ -221,8 +228,10 @@ def run_word2pdf(
                     heartbeat_state["stage"] = "打开 Word 文档"
                     doc = word.Documents.Open(
                         str(src.resolve()),
+                        ConfirmConversions=False,
                         ReadOnly=True,
                         AddToRecentFiles=False,
+                        PasswordDocument="",
                     )
                     _export_word_document(
                         doc,
@@ -240,6 +249,7 @@ def run_word2pdf(
                         str(src.resolve()),
                         UpdateLinks=0,
                         ReadOnly=True,
+                        Password="",
                     )
                     heartbeat_state["stage"] = "导出 Excel PDF"
                     wb.ExportAsFixedFormat(
@@ -286,6 +296,7 @@ def run_word2pdf(
                 if i % 10 == 0:
                     gc.collect()
 
+        output_ref = str(root if root.is_dir() else root.parent)
         if failed_items and success_count == 0:
             return {
                 "status": "error",
@@ -295,17 +306,18 @@ def run_word2pdf(
 
         if failed_items:
             return {
-                "status": "error",
+                "status": "partial",
                 "msg": f"部分转换完成：成功 {success_count} 个，失败 {len(failed_items)} 个。请查看终端日志。",
-                "data": {"success": success_count, "failed": failed_items},
+                "data": {"success": success_count, "failed": failed_items, "output_path": output_ref},
             }
 
-        return {"status": "success", "msg": f"共成功转换 {success_count} 个文件", "data": None}
+        return {"status": "success", "msg": f"共成功转换 {success_count} 个文件", "data": {"output_path": output_ref}}
 
     except Exception as e:
-        error_msg = traceback.format_exc()
+        import logging
+        logging.getLogger("core_word2pdf").exception("Word/Excel 转 PDF 异常: %s", e)
         bridge.update_terminal(f"❌ 严重错误: {str(e)}")
-        return {"status": "error", "msg": error_msg, "data": None}
+        return {"status": "error", "msg": str(e), "data": None}
 
     finally:
         _safe_close_doc(doc)

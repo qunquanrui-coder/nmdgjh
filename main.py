@@ -4,32 +4,15 @@ import os
 import sys
 import gc
 import logging
+from logging.handlers import RotatingFileHandler
 import traceback
 import multiprocessing
 from datetime import datetime
 from pathlib import Path
 
 import webview
-import bridge  # 项目根目录下你自己的 bridge.py 桥接模块
-
-import app_api
-
-# 先导入桥接/API，再导入核心模块，让 @bridge.expose 注册生效
-import core_blank_page
-import core_pdf2word
-import core_split
-import core_word_split
-import core_word_merge
-import core_unlock
-import core_compress
-import core_img2pdf
-import core_word2pdf
-import core_pdf2img
-import core_invoice
-import core_diff
-import core_ocr
-import core_pdf_cleaner
-import core_pdf_replace
+import bridge  # 项目根目录下桥接模块
+import app_api  # 核心模块由 app_api 按需延迟加载，大幅加快冷启动速度
 
 
 if getattr(sys, "frozen", False):
@@ -53,7 +36,12 @@ def setup_logging() -> None:
                 "%(asctime)s [%(levelname)s] [%(name)s] %(message)s",
                 datefmt="%Y-%m-%d %H:%M:%S",
             )
-            fh = logging.FileHandler(LOG_FILE, encoding="utf-8")
+            fh = RotatingFileHandler(
+                LOG_FILE,
+                maxBytes=5 * 1024 * 1024,
+                backupCount=3,
+                encoding="utf-8",
+            )
             fh.setFormatter(fmt)
             root_logger.addHandler(fh)
     except Exception:
@@ -87,7 +75,34 @@ def ensure_frontend_assets() -> None:
         raise FileNotFoundError(f"web/index.html 不存在: {INDEX_FILE}")
 
 
+def _bind_drag_and_drop(window) -> None:
+    """绑定 pywebview 原生文件/文件夹拖拽，拿到真实本地路径回传给前端。"""
+    try:
+        from webview.dom import DOMEventHandler
+
+        def on_drag(e):
+            pass
+
+        def on_drop(e):
+            try:
+                files = (e or {}).get("dataTransfer", {}).get("files") or []
+                paths = [f.get("pywebviewFullPath") for f in files if isinstance(f, dict) and f.get("pywebviewFullPath")]
+                if paths:
+                    app_api._remember_path_dir(paths[0])
+                    bridge.call_frontend("handle_dropped_paths", paths)
+            except Exception as err:
+                logging.getLogger("main").warning("Drag-drop handler error: %s", err)
+
+        window.dom.document.events.dragenter += DOMEventHandler(on_drag, True, True)
+        window.dom.document.events.dragover += DOMEventHandler(on_drag, True, True)
+        window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+    except Exception as e:
+        logging.getLogger("main").info("Drag-drop binding skipped: %s", e)
+
+
 def on_window_closed():
+    bridge.request_cancel()
+    bridge.terminate_active_processes()
     gc.collect()
 
 
@@ -101,7 +116,7 @@ def start_app() -> None:
 
     window = webview.create_window(
         title="泉泉的百宝箱",
-        url=str(INDEX_FILE.resolve()),   # 关键：传绝对路径，不再传相对路径
+        url=str(INDEX_FILE.resolve()),
         js_api=api,
         width=1280,
         height=850,
@@ -111,9 +126,9 @@ def start_app() -> None:
     )
 
     bridge.set_window(window)
+    window.events.loaded += lambda: _bind_drag_and_drop(window)
     window.events.closed += on_window_closed
 
-    # 关键：显式启用本地 HTTP server，处理本地静态资源最稳
     webview.start(debug=False, http_server=True)
 
 

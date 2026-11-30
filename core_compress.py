@@ -299,15 +299,22 @@ def _encode_image_bytes(
     fmt = target_format.upper()
 
     if fmt in ("JPG", "JPEG"):
-        if out_img.mode not in ("RGB", "L"):
+        if out_img.mode in ("RGBA", "LA") or (out_img.mode == "P" and "transparency" in out_img.info):
+            rgba = out_img.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            out_img = bg
+        elif out_img.mode not in ("RGB", "L"):
             out_img = out_img.convert("RGB")
-        out_img.save(
-            buf,
-            format="JPEG",
-            quality=int(quality),
-            optimize=True,
-            subsampling="4:2:0" if out_img.mode == "RGB" and quality < 85 else "keep",
-        )
+        save_kwargs = {
+            "format": "JPEG",
+            "quality": int(quality),
+            "optimize": True,
+        }
+        if out_img.mode == "RGB":
+            # 避免使用 subsampling="keep"（经 resize 或源自 PNG 的 Image 对象会抛出 ValueError）
+            save_kwargs["subsampling"] = 2 if quality < 85 else 0
+        out_img.save(buf, **save_kwargs)
     else:
         save_img = out_img
         if quantize_png and save_img.mode in ("RGB", "RGBA"):
@@ -409,10 +416,8 @@ def get_gs_path():
 
 
 def ui_alive():
-    """
-    当前 pywebview 桥接没有独立连接池，默认视为前端可用。
-    """
-    return True
+    """任务未被用户中止时返回 True。"""
+    return not bridge.is_cancelled()
 
 
 def safe_update_terminal(msg: str):
@@ -430,8 +435,8 @@ def fmt_size_factory(unit: str):
 
 def run_process_with_heartbeat(cmd, stage_name: str, heartbeat_sec: int = 3):
     """
-    用 Popen 运行长任务，并定时输出心跳，避免大 PDF 压缩时看起来像假死。
-    返回进程退出码。
+    用 Popen 运行长任务，并定时输出心跳，支持实时响应用户中止。
+    返回进程退出码（-999 表示中止）。
     """
     proc = subprocess.Popen(
         cmd,
@@ -439,6 +444,7 @@ def run_process_with_heartbeat(cmd, stage_name: str, heartbeat_sec: int = 3):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    bridge.register_process(proc)
 
     start_t = time.time()
     last_report = 0
@@ -462,9 +468,10 @@ def run_process_with_heartbeat(cmd, stage_name: str, heartbeat_sec: int = 3):
                 safe_update_terminal(f"    ⏳ {stage_name} 执行中... 已耗时 {elapsed}s")
                 last_report = now
 
-            time.sleep(1)
+            time.sleep(0.35)
 
     finally:
+        bridge.unregister_process(proc)
         try:
             if proc.poll() is None:
                 proc.terminate()
@@ -874,6 +881,7 @@ def _smart_compress_pdf_pass(
                     if cand2:
                         candidates.append(cand2)
 
+    encode_cache.clear()
     return candidates
 
 
@@ -948,7 +956,7 @@ def _smart_compress_docx(
 
     for i in range(max_iters):
         if not ui_alive():
-            return {"status": "error", "msg": "UI 已关闭，操作终止。"}
+            return {"status": "cancelled", "msg": "任务已由用户中止。"}
 
         mid_p = (low_p + high_p) / 2.0
         out_t = tmp_dir / f"smart_w_{i+1}_{int(mid_p*100)}.docx"
@@ -1067,6 +1075,7 @@ def _smart_compress_docx(
                 "param": "智能分级(压力 100%)",
             })
 
+    encode_cache.clear()
     best, choose_msg = choose_best_candidate(
         candidates=candidates,
         target_b=int(target_b),
@@ -1087,9 +1096,10 @@ def _smart_compress_docx(
             return {
                 "status": "success",
                 "msg": f"压缩完成：{final.name}（未低于目标，但已是最接近结果）",
+                "data": {"output_path": str(final)},
             }
 
-        return {"status": "success", "msg": f"压缩完成：{final.name}"}
+        return {"status": "success", "msg": f"压缩完成：{final.name}", "data": {"output_path": str(final)}}
 
     return {"status": "error", "msg": "Word 压缩失败。"}
 
@@ -1098,19 +1108,83 @@ def _smart_compress_docx(
 def run_compress(path_str, target_size, unit, smart_mode=True):
     try:
         if not str(path_str or "").strip():
-            return {"status": "error", "msg": "请选择要压缩的 PDF 或 Word 文件。"}
+            return {"status": "error", "msg": "请选择要压缩的 PDF 或 Word 文件（或文件夹）。"}
         original_input = Path(str(path_str).strip()).resolve()
-        if not original_input.is_file():
-            return {"status": "error", "msg": "文件不存在。"}
+        if not original_input.exists():
+            return {"status": "error", "msg": "文件或文件夹不存在。"}
 
         try:
             target_val = float(target_size)
         except (TypeError, ValueError):
             return {"status": "error", "msg": "目标大小必须是有效数字。"}
-        if target_val <= 0:
+        if not math.isfinite(target_val) or target_val <= 0:
             return {"status": "error", "msg": "目标大小必须大于 0。"}
 
-        use_smart = bool(smart_mode)
+        # 支持文件夹批量压缩（自动跳过历史 *_compressed 输出）
+        if original_input.is_dir():
+            import re as _re
+            targets = sorted(
+                [
+                    p for p in original_input.iterdir()
+                    if p.is_file()
+                    and p.suffix.lower() in (".pdf", ".docx", ".doc")
+                    and not p.name.startswith("~$")
+                    and not _re.search(r"_compressed(?: \(\d+\))?$", p.stem, _re.IGNORECASE)
+                ],
+                key=lambda x: x.name.lower(),
+            )
+            if not targets:
+                return {"status": "error", "msg": "文件夹中未找到可压缩的 PDF / Word 文件。"}
+
+            safe_update_terminal(f"[*] 批量瘦身启动：共 {len(targets)} 个文件，目标 {target_val:g} {unit}")
+            succeeded = 0
+            failed = []
+            for idx, item in enumerate(targets, 1):
+                if bridge.is_cancelled():
+                    return {
+                        "status": "cancelled",
+                        "msg": f"任务已中止（已完成 {succeeded}/{len(targets)} 个）",
+                        "data": {"output_path": str(original_input)},
+                    }
+                bridge.update_progress(idx - 1, len(targets), f"瘦身 {item.name} ({idx}/{len(targets)})")
+                safe_update_terminal(f"[*] ({idx}/{len(targets)}) 处理: {item.name}")
+                res = _compress_single_file(item, target_val, unit, bool(smart_mode))
+                if res.get("status") == "success":
+                    succeeded += 1
+                elif res.get("status") == "cancelled":
+                    return {
+                        "status": "cancelled",
+                        "msg": f"任务已中止（已完成 {succeeded}/{len(targets)} 个）",
+                        "data": {"output_path": str(original_input)},
+                    }
+                else:
+                    failed.append(f"{item.name}: {res.get('msg', '未知错误')}")
+                bridge.update_progress(idx, len(targets), f"已完成 {idx}/{len(targets)}")
+
+            if succeeded == 0:
+                return {"status": "error", "msg": f"全部文件压缩失败：{failed[0] if failed else '未知错误'}"}
+            if failed:
+                return {
+                    "status": "partial",
+                    "msg": f"批量瘦身部分完成：成功 {succeeded}/{len(targets)} 个，失败 {len(failed)} 个",
+                    "data": {"output_path": str(original_input)},
+                }
+            return {
+                "status": "success",
+                "msg": f"批量瘦身完成：共处理 {succeeded} 个文件",
+                "data": {"output_path": str(original_input)},
+            }
+
+        if not original_input.is_file():
+            return {"status": "error", "msg": "文件不存在。"}
+
+        return _compress_single_file(original_input, target_val, unit, bool(smart_mode))
+    except Exception as e:
+        return {"status": "error", "msg": str(e)}
+
+
+def _compress_single_file(original_input: Path, target_val: float, unit: str, use_smart: bool):
+    try:
         in_p = original_input
         target_b = target_val * (1024 if unit == "KB" else 1024 * 1024)
         ext = in_p.suffix.lower()
@@ -1127,19 +1201,32 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                 import win32com.client
 
                 word = None
+                doc = None
                 pythoncom.CoInitialize()
                 try:
                     word = win32com.client.DispatchEx("Word.Application")
                     word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
                     word.Visible = False
-                    doc = word.Documents.Open(str(in_p))
+                    word.DisplayAlerts = 0
+                    doc = word.Documents.Open(
+                        str(in_p),
+                        ConfirmConversions=False,
+                        ReadOnly=True,
+                        PasswordDocument="",
+                    )
                     temp_docx = tmp_dir / f"{original_input.stem}_temp.docx"
                     doc.SaveAs(str(temp_docx), FileFormat=16)
                     doc.Close(0)
+                    doc = None
                     in_p = temp_docx
                     ext = ".docx"
                     safe_update_terminal("[*] 格式升级完毕，准备进入 Word 压缩引擎...")
                 finally:
+                    if doc is not None:
+                        try:
+                            doc.Close(0)
+                        except Exception:
+                            pass
                     try:
                         if word is not None:
                             word.Quit()
@@ -1180,7 +1267,7 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                 if work_size <= target_b:
                     final = original_input.parent / f"{original_input.stem}_compressed.pdf"
                     final = _copy_to_unique_output(work_input, final)
-                    return {"status": "success", "msg": f"压缩完成：{final.name}"}
+                    return {"status": "success", "msg": f"压缩完成：{final.name}", "data": {"output_path": str(final)}}
 
                 candidates = []
                 ideal_floor = target_b * PDF_FLOOR_RATIO
@@ -1249,7 +1336,7 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                             )
 
                             if rc == -999:
-                                return {"status": "error", "msg": "UI 已关闭，操作终止。"}
+                                return {"status": "cancelled", "msg": "任务已由用户中止。"}
 
                             if rc != 0:
                                 safe_update_terminal("[!] Ghostscript 本轮运行异常，停止继续迭代。")
@@ -1310,9 +1397,10 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                         return {
                             "status": "success",
                             "msg": f"压缩完成：{final.name}（未低于目标，但已是最接近结果）",
+                            "data": {"output_path": str(final)},
                         }
 
-                    return {"status": "success", "msg": f"压缩完成：{final.name}"}
+                    return {"status": "success", "msg": f"压缩完成：{final.name}", "data": {"output_path": str(final)}}
 
                 return {
                     "status": "error",
@@ -1371,7 +1459,7 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
 
                     safe_update_terminal(f"[*] Word 迭代 {i+1}/5: 智能调整图片压缩率={mid_q}...")
 
-                    out_t = tmp_dir / f"t_{mid_q}.docx"
+                    out_t = tmp_dir / f"t_{i+1}_{mid_q}.docx"
                     max_dim = int(2500 * (mid_q / 100)) + 400
 
                     with zipfile.ZipFile(out_t, "w", compression=zipfile.ZIP_DEFLATED) as zout:
@@ -1383,24 +1471,32 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                                 (".png", ".jpg", ".jpeg")
                             ):
                                 try:
-                                    img = Image.open(io.BytesIO(data))
-                                    img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
-                                    img_byte_arr = io.BytesIO()
+                                    with Image.open(io.BytesIO(data)) as img:
+                                        img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+                                        img_byte_arr = io.BytesIO()
 
-                                    if fname.lower().endswith((".jpg", ".jpeg")):
-                                        if img.mode in ("RGBA", "P"):
-                                            img = img.convert("RGB")
-                                        img.save(
-                                            img_byte_arr,
-                                            format="JPEG",
-                                            quality=mid_q,
-                                            optimize=True,
-                                        )
-                                    elif fname.lower().endswith(".png"):
-                                        img.save(img_byte_arr, format="PNG", optimize=True)
+                                        if fname.lower().endswith((".jpg", ".jpeg")):
+                                            out_img = img
+                                            if out_img.mode in ("RGBA", "LA") or (
+                                                out_img.mode == "P" and "transparency" in out_img.info
+                                            ):
+                                                rgba = out_img.convert("RGBA")
+                                                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                                                bg.paste(rgba, mask=rgba.split()[-1])
+                                                out_img = bg
+                                            elif out_img.mode not in ("RGB", "L"):
+                                                out_img = out_img.convert("RGB")
+                                            out_img.save(
+                                                img_byte_arr,
+                                                format="JPEG",
+                                                quality=mid_q,
+                                                optimize=True,
+                                            )
+                                        elif fname.lower().endswith(".png"):
+                                            img.save(img_byte_arr, format="PNG", optimize=True)
 
-                                    new_bytes = img_byte_arr.getvalue()
-                                    zout.writestr(item, new_bytes if len(new_bytes) < len(data) else data)
+                                        new_bytes = img_byte_arr.getvalue()
+                                        zout.writestr(item, new_bytes if len(new_bytes) < len(data) else data)
                                 except Exception:
                                     zout.writestr(item, data)
                             else:
@@ -1449,9 +1545,10 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                         return {
                             "status": "success",
                             "msg": f"压缩完成：{final.name}（未低于目标，但已是最接近结果）",
+                            "data": {"output_path": str(final)},
                         }
 
-                    return {"status": "success", "msg": f"压缩完成：{final.name}"}
+                    return {"status": "success", "msg": f"压缩完成：{final.name}", "data": {"output_path": str(final)}}
 
                 return {"status": "error", "msg": "Word 压缩失败。"}
 

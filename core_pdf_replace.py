@@ -352,9 +352,9 @@ def _range_from_filename(path: Path) -> list[int] | None:
 
 def _single_page_from_filename(path: Path) -> int:
     text = _normalize_filename_for_pages(path)
-    if _range_from_filename(path) is not None:
-        pages = _range_from_filename(path)
-        if len(pages or []) == 1:
+    pages = _range_from_filename(path)
+    if pages is not None:
+        if len(pages) == 1:
             return pages[0]
         raise ValueError(f"图片文件名只能对应单个目标页，不能是范围: {path.name}")
 
@@ -489,6 +489,8 @@ def _replace_pages_in_one_pdf(
     replacement_doc = None
 
     try:
+        if getattr(target_doc, "needs_pass", False):
+            raise ValueError("目标 PDF 已加密，请先解密后再换页")
         if len(target_doc) == 0:
             raise ValueError("目标 PDF 没有页面")
 
@@ -641,7 +643,7 @@ def _replace_one_target_with_source_pdf_folder(
     msg = f"成功生成 {success_count}/{len(source_pdfs)} 个结果文件"
     if failed:
         msg += f"，失败 {len(failed)} 个"
-    return {"handled": True, "status": "success", "msg": msg}
+    return {"handled": True, "status": "partial" if failed else "success", "msg": msg}
 
 
 @bridge.expose
@@ -716,6 +718,13 @@ def run_pdf_replace(
         success_count = 0
         failed: list[str] = []
         for idx, pdf_path in enumerate(pdf_files, 1):
+            if bridge.is_cancelled():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已完成 {success_count}/{len(pdf_files)} 个）",
+                    "data": {"output_path": str(output_root)},
+                }
+            bridge.update_progress(idx - 1, len(pdf_files), f"换页 {pdf_path.name} ({idx}/{len(pdf_files)})")
             if target_path.is_file():
                 output_path = _unique_output_path(pdf_path.with_name(f"{pdf_path.stem}_换页.pdf"))
             else:
@@ -742,7 +751,12 @@ def run_pdf_replace(
         msg = f"成功换页 {success_count}/{len(pdf_files)} 个 PDF"
         if failed:
             msg += f"，失败 {len(failed)} 个"
-        return {"status": "success", "msg": msg}
+        output_ref = str(output_root)
+        return {
+            "status": "partial" if failed else "success",
+            "msg": msg,
+            "data": {"output_path": output_ref},
+        }
 
     except Exception as exc:
         return {"status": "error", "msg": str(exc)}

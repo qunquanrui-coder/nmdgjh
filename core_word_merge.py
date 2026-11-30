@@ -67,8 +67,11 @@ def run_word_merge(folder, out_name):
             re.IGNORECASE,
         )
         files = [
-            f for f in root.glob("*.doc*")
-            if f.is_file() and not f.name.startswith("~$") and not merge_output_names.fullmatch(f.name)
+            f for f in root.iterdir()
+            if f.is_file()
+            and f.suffix.lower() in {".doc", ".docx"}
+            and not f.name.startswith("~$")
+            and not merge_output_names.fullmatch(f.name)
         ]
         files.sort(key=lambda p: [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', p.name)])
         if not files:
@@ -87,43 +90,85 @@ def run_word_merge(folder, out_name):
         state.update({"stage": "合并文档", "current": 0, "total": len(files)})
 
         for idx, src in enumerate(files, 1):
-            state.update({"stage": f"打开源文档 {src.name}", "current": idx, "total": len(files)})
+            if bridge.is_cancelled():
+                bridge.update_terminal("[!] Word 合并已被用户中止")
+                return {"status": "cancelled", "msg": "任务已由用户中止"}
+
+            state.update({"stage": f"合并源文档 {src.name}", "current": idx, "total": len(files)})
+            bridge.update_progress(idx - 1, len(files), f"合并 {src.name} ({idx}/{len(files)})")
             bridge.update_terminal(f"[{idx}/{len(files)}] 正在合并: {src.stem}")
-            if idx > 0:
+            if idx > 1:
                 merged_doc.Range(merged_doc.Content.End - 1).InsertBreak(7)
 
             rng = merged_doc.Range(merged_doc.Content.End - 1)
             rng.Text = f"{src.stem}\n"
             try:
-                rng.Style = "标题 1"
+                rng.Style = -2  # wdStyleHeading1 (language-independent)
             except Exception:
-                pass
+                try:
+                    rng.Style = "标题 1"
+                except Exception:
+                    pass
 
+            # 先只读校验源文件可读性并立即释放句柄，随后优先采用无剪贴板 InsertFile，避免与用户 Ctrl+C 冲突
             source_doc = None
+            src_abs = str(src.resolve())
             try:
-                source_doc = word.Documents.Open(str(src.resolve()), ReadOnly=True, Visible=False)
-                state["stage"] = f"复制粘贴 {src.name}"
-                pasted = False
-                for attempt in range(1, 4):
-                    try:
-                        ctypes.windll.user32.OpenClipboard(None)
-                        ctypes.windll.user32.EmptyClipboard()
-                        ctypes.windll.user32.CloseClipboard()
-                        source_doc.Content.Copy()
-                        merged_doc.Range(merged_doc.Content.End - 1).PasteAndFormat(16)
-                        pasted = True
-                        break
-                    except Exception as e:
-                        bridge.update_terminal(f"  └─ 第 {attempt}/3 次粘贴重试: {e}")
-                        time.sleep(0.5)
-                if not pasted:
-                    raise RuntimeError(f"{src.name} 内容复制失败")
+                source_doc = word.Documents.Open(
+                    src_abs,
+                    ConfirmConversions=False,
+                    ReadOnly=True,
+                    Visible=False,
+                    PasswordDocument="",
+                )
             finally:
                 if source_doc is not None:
                     try:
                         source_doc.Close(False)
                     except Exception:
                         pass
+                    source_doc = None
+
+            state["stage"] = f"写入内容 {src.name}"
+            inserted = False
+            try:
+                merged_doc.Range(merged_doc.Content.End - 1).InsertFile(src_abs)
+                inserted = True
+            except Exception as insert_err:
+                bridge.update_terminal(f"  └─ InsertFile 回退为兼容粘贴模式: {insert_err}")
+
+            if not inserted:
+                try:
+                    source_doc = word.Documents.Open(
+                        src_abs,
+                        ConfirmConversions=False,
+                        ReadOnly=True,
+                        Visible=False,
+                        PasswordDocument="",
+                    )
+                    for attempt in range(1, 4):
+                        try:
+                            if ctypes.windll.user32.OpenClipboard(None):
+                                try:
+                                    ctypes.windll.user32.EmptyClipboard()
+                                finally:
+                                    ctypes.windll.user32.CloseClipboard()
+                            source_doc.Content.Copy()
+                            merged_doc.Range(merged_doc.Content.End - 1).PasteAndFormat(16)
+                            inserted = True
+                            break
+                        except Exception as e:
+                            bridge.update_terminal(f"  └─ 第 {attempt}/3 次粘贴重试: {e}")
+                            time.sleep(0.5)
+                    if not inserted:
+                        raise RuntimeError(f"{src.name} 内容合并失败")
+                finally:
+                    if source_doc is not None:
+                        try:
+                            source_doc.Close(False)
+                        except Exception:
+                            pass
+            bridge.update_progress(idx, len(files), f"已合并 {idx}/{len(files)}")
 
         state.update({"stage": "保存合并文档", "current": None, "total": None})
         bridge.update_terminal(f"[*] 正在保存合并文档: {out_name}")
@@ -135,7 +180,7 @@ def run_word_merge(folder, out_name):
                 merged_doc.Close(False)
                 merged_doc = None
             output = publish_output(staged_output, desired_output)
-        return {"status": "success", "msg": f"已生成: {output.name}"}
+        return {"status": "success", "msg": f"已生成: {output.name}", "data": {"output_path": str(output)}}
     except Exception as e:
         return {"status": "error", "msg": str(e)}
     finally:

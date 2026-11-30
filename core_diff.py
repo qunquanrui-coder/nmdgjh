@@ -63,8 +63,13 @@ def _read_docx_lines(path: Path, progress=None):
             elif isinstance(child, CT_Tbl):
                 table_no += 1
                 table = Table(child, container)
+                seen_tcs = set()
                 for row_no, row in enumerate(table.rows, 1):
                     for col_no, cell in enumerate(row.cells, 1):
+                        tc_id = id(cell._tc)
+                        if tc_id in seen_tcs:
+                            continue
+                        seen_tcs.add(tc_id)
                         label = f"{location}表格{table_no}第{row_no}行第{col_no}列："
                         read_blocks(cell, cell._tc, label)
             if progress and len(lines) and len(lines) % 200 == 0:
@@ -135,6 +140,30 @@ def _write_styled_report(out: Path, df: pd.DataFrame, is_word: bool):
         wb.close()
 
 
+def _stringify_excel_formula(val):
+    if val is None:
+        return None
+    if hasattr(val, "text"):
+        return str(val.text)
+    return str(val)
+
+
+def _collect_sheet_coords(*sheets):
+    """收集工作表中实际存在数据的单元格坐标，避免空格式行（如 104 万行）导致全表卡死。"""
+    coords = set()
+    for ws in sheets:
+        if ws is None:
+            continue
+        cells_dict = getattr(ws, "_cells", None)
+        if isinstance(cells_dict, dict):
+            coords.update(cells_dict.keys())
+        else:
+            for r in range(1, (ws.max_row or 0) + 1):
+                for c in range(1, (ws.max_column or 0) + 1):
+                    coords.add((r, c))
+    return sorted(coords)
+
+
 @bridge.expose
 def run_diff(a_path, b_path, strict):
     state = {"stage": "准备比对", "current": None, "total": None}
@@ -166,17 +195,22 @@ def run_diff(a_path, b_path, strict):
             changes = _diff_text(a_lines, b_lines, progress)
             out = b.parent / f"{b.stem}_Word对比报告.xlsx"
             progress("写入对比报告")
-            with tempfile.TemporaryDirectory(prefix="diff_") as tmp_dir:
+            with tempfile.TemporaryDirectory(prefix=".diff_", dir=str(b.parent)) as tmp_dir:
                 tmp_output = Path(tmp_dir) / out.name
                 _write_styled_report(tmp_output, pd.DataFrame(changes), is_word=True)
                 out = publish_output(tmp_output, out)
-            return {"status": "success", "msg": f"报告已生成: {out.name}"}
+            return {
+                "status": "success",
+                "msg": f"报告已生成: {out.name}（共 {len(changes)} 处差异）",
+                "data": {"output_path": str(out)},
+            }
 
         elif ext in (".xlsx", ".xls"):
             if ext == ".xls":
                 return {"status": "error", "msg": "暂不支持旧版 .xls 直接比对，请先另存为 .xlsx 格式"}
             bridge.update_terminal("[*] 正在进行 Excel 逐单元格比对...")
             wa = wb = fa = fb = None
+            skipped_sheets = []
             try:
                 progress(f"打开 {a.name}")
                 wa = load_workbook(a, data_only=True)
@@ -187,27 +221,42 @@ def run_diff(a_path, b_path, strict):
                 changes = []
                 sheets = sorted(set(wa.sheetnames) | set(wb.sheetnames))
                 for sheet_idx, s in enumerate(sheets, 1):
-                    sa = wa[s] if s in wa.sheetnames else None
-                    sb = wb[s] if s in wb.sheetnames else None
-                    fsa = fa[s] if s in fa.sheetnames else None
-                    fsb = fb[s] if s in fb.sheetnames else None
-                    max_r = max(sa.max_row if sa else 1, sb.max_row if sb else 1)
-                    max_c = max(sa.max_column if sa else 1, sb.max_column if sb else 1)
-                    progress(f"扫描工作表 {s}", sheet_idx, len(sheets))
-                    for r in range(1, max_r + 1):
-                        if r % 500 == 0 or r == max_r:
-                            bridge.update_terminal(f"  └─ Sheet {s}: 第 {r}/{max_r} 行")
-                        for c in range(1, max_c + 1):
-                            va = sa.cell(r, c).value if sa else None
-                            vb = sb.cell(r, c).value if sb else None
+                    try:
+                        sa = wa[s] if s in wa.sheetnames else None
+                        sb = wb[s] if s in wb.sheetnames else None
+                        fsa = fa[s] if s in fa.sheetnames else None
+                        fsb = fb[s] if s in fb.sheetnames else None
+                        coords = _collect_sheet_coords(sa, sb, fsa, fsb)
+                        progress(f"扫描工作表 {s}", sheet_idx, len(sheets))
+                        total_cells = len(coords)
+                        for cell_idx, (r, c) in enumerate(coords, 1):
+                            if cell_idx % 5000 == 0 or cell_idx == total_cells:
+                                bridge.update_terminal(f"  └─ Sheet {s}: 已比对 {cell_idx}/{total_cells} 个有效单元格")
+                            va = sa._cells[(r, c)].value if (sa and (r, c) in sa._cells) else None
+                            vb = sb._cells[(r, c)].value if (sb and (r, c) in sb._cells) else None
                             if va != vb:
-                                changes.append({"Sheet": s, "Cell": f"{get_column_letter(c)}{r}", "Old": str(va) if va is not None else "", "New": str(vb) if vb is not None else ""})
-                            ca = fsa.cell(r, c) if fsa else None
-                            cb = fsb.cell(r, c) if fsb else None
-                            old_formula = ca.value if ca and ca.data_type == "f" else None
-                            new_formula = cb.value if cb and cb.data_type == "f" else None
+                                changes.append({
+                                    "Sheet": s,
+                                    "Cell": f"{get_column_letter(c)}{r}",
+                                    "Old": str(va) if va is not None else "",
+                                    "New": str(vb) if vb is not None else "",
+                                })
+                            ca = fsa._cells.get((r, c)) if fsa else None
+                            cb = fsb._cells.get((r, c)) if fsb else None
+                            old_formula = _stringify_excel_formula(ca.value) if ca and ca.data_type == "f" else None
+                            new_formula = _stringify_excel_formula(cb.value) if cb and cb.data_type == "f" else None
                             if old_formula != new_formula:
-                                changes.append({"Sheet": s, "Cell": f"{get_column_letter(c)}{r} (公式)", "Old": old_formula or "", "New": new_formula or ""})
+                                changes.append({
+                                    "Sheet": s,
+                                    "Cell": f"{get_column_letter(c)}{r} (公式)",
+                                    "Old": old_formula or "",
+                                    "New": new_formula or "",
+                                })
+                    except Exception as sheet_err:
+                        if strict:
+                            raise
+                        skipped_sheets.append(f"{s}: {sheet_err}")
+                        bridge.update_terminal(f"  └─ ⚠️ 非严格模式跳过异常工作表 {s}: {sheet_err}")
             finally:
                 for book in (wa, wb, fa, fb):
                     if book is not None:
@@ -218,11 +267,21 @@ def run_diff(a_path, b_path, strict):
 
             out = b.parent / f"{b.stem}_Excel对比报告.xlsx"
             progress("写入对比报告")
-            with tempfile.TemporaryDirectory(prefix="diff_") as tmp_dir:
+            with tempfile.TemporaryDirectory(prefix=".diff_", dir=str(b.parent)) as tmp_dir:
                 tmp_output = Path(tmp_dir) / out.name
                 _write_styled_report(tmp_output, pd.DataFrame(changes), is_word=False)
                 out = publish_output(tmp_output, out)
-            return {"status": "success", "msg": f"报告已生成: {out.name}"}
+            if skipped_sheets:
+                return {
+                    "status": "partial",
+                    "msg": f"报告已生成: {out.name}（共 {len(changes)} 处差异，跳过 {len(skipped_sheets)} 个异常工作表）",
+                    "data": {"output_path": str(out)},
+                }
+            return {
+                "status": "success",
+                "msg": f"报告已生成: {out.name}（共 {len(changes)} 处差异）",
+                "data": {"output_path": str(out)},
+            }
         else:
             return {"status": "error", "msg": "仅支持 docx 或 xlsx 比对"}
 

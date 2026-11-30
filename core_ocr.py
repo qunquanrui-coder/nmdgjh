@@ -197,14 +197,34 @@ def _prepare_tessdata_for_tesseract(src: Path) -> Path:
 
 TESS_DIR = _find_tesseract_dir()
 TESSDATA_SOURCE_DIR = _find_tessdata_dir(TESS_DIR)
-TESSDATA_DIR = _prepare_tessdata_for_tesseract(TESSDATA_SOURCE_DIR)
+TESSDATA_DIR = TESSDATA_SOURCE_DIR
+_TESSDATA_SYNCED = False
 GS_BIN_DIR = _find_existing_dir([base / "Ghostscript" / "bin" for base in BASE_DIRS])
 
 _prepend_env_path(TESS_DIR)
 _prepend_env_path(TESS_DIR / "bin")
 _prepend_env_path(GS_BIN_DIR)
 
-# 只有找到真实 tessdata 目录时才设置，避免把不存在的路径写入环境变量导致 Tesseract 直接失败。
+
+def _ensure_tessdata_ready() -> Path:
+    """延迟将中文路径下的 tessdata 同步至 ASCII 缓存目录，避免拖慢程序启动。"""
+    global TESSDATA_DIR, _TESSDATA_SYNCED
+    # 若测试或外部已覆盖 TESSDATA_DIR，直接尊重覆盖值
+    if TESSDATA_DIR != TESSDATA_SOURCE_DIR:
+        if TESSDATA_DIR.exists() and TESSDATA_DIR.is_dir():
+            os.environ["TESSDATA_PREFIX"] = str(TESSDATA_DIR)
+        return TESSDATA_DIR
+    if not _TESSDATA_SYNCED:
+        _TESSDATA_SYNCED = True
+        if not _is_ascii_path(TESSDATA_SOURCE_DIR):
+            TESSDATA_DIR = _prepare_tessdata_for_tesseract(TESSDATA_SOURCE_DIR)
+    if TESSDATA_DIR.exists() and TESSDATA_DIR.is_dir():
+        os.environ["TESSDATA_PREFIX"] = str(TESSDATA_DIR)
+    else:
+        os.environ.pop("TESSDATA_PREFIX", None)
+    return TESSDATA_DIR
+
+
 if TESSDATA_DIR.exists() and TESSDATA_DIR.is_dir():
     os.environ["TESSDATA_PREFIX"] = str(TESSDATA_DIR)
 else:
@@ -213,7 +233,7 @@ else:
 import ocrmypdf
 
 logging.getLogger("ocrmypdf").setLevel(logging.ERROR)
-warnings.filterwarnings("ignore")
+warnings.filterwarnings("ignore", module=r"^(ocrmypdf|pdfminer|PIL)")
 
 
 # ---------------------------------------------------------
@@ -316,7 +336,10 @@ def _collect_pdf_files(target: Path) -> List[Path]:
         return sorted(
             [
                 f for f in target.iterdir()
-                if f.is_file() and f.suffix.lower() == ".pdf" and not f.name.startswith("~$")
+                if f.is_file()
+                and f.suffix.lower() == ".pdf"
+                and not f.name.startswith("~$")
+                and not re.search(r"_可搜索(?: \(\d+\))?$", f.stem)
             ],
             key=lambda p: p.name.lower(),
         )
@@ -342,7 +365,8 @@ def _run_single_ocr(path: Path, safe_threads: int) -> Dict[str, Any]:
     keep_tmp = False
 
     try:
-        if not TESSDATA_DIR.exists() or not TESSDATA_DIR.is_dir():
+        tessdata_dir = _ensure_tessdata_ready()
+        if not tessdata_dir.exists() or not tessdata_dir.is_dir():
             msg = (
                 "OCR 运行库缺少 tessdata 语言包目录。请确认打包目录中存在 "
                 "runtime\\Tesseract\\tessdata，并且里面至少包含 chi_sim.traineddata 和 eng.traineddata。"
@@ -350,13 +374,13 @@ def _run_single_ocr(path: Path, safe_threads: int) -> Dict[str, Any]:
             push_heartbeat_log(f"❌ [{path.name}] {msg}")
             return {"status": "error", "msg": msg, "data": None}
 
-        if not (TESSDATA_DIR / "chi_sim.traineddata").exists():
-            msg = f"OCR 运行库缺少中文语言包: {TESSDATA_DIR / 'chi_sim.traineddata'}"
+        if not (tessdata_dir / "chi_sim.traineddata").exists():
+            msg = f"OCR 运行库缺少中文语言包: {tessdata_dir / 'chi_sim.traineddata'}"
             push_heartbeat_log(f"❌ [{path.name}] {msg}")
             return {"status": "error", "msg": msg, "data": None}
 
-        if not (TESSDATA_DIR / "eng.traineddata").exists():
-            msg = f"OCR 运行库缺少英文语言包: {TESSDATA_DIR / 'eng.traineddata'}"
+        if not (tessdata_dir / "eng.traineddata").exists():
+            msg = f"OCR 运行库缺少英文语言包: {tessdata_dir / 'eng.traineddata'}"
             push_heartbeat_log(f"❌ [{path.name}] {msg}")
             return {"status": "error", "msg": msg, "data": None}
 
@@ -365,7 +389,7 @@ def _run_single_ocr(path: Path, safe_threads: int) -> Dict[str, Any]:
         )
         push_heartbeat_log(f"[*] Tesseract: {TESS_DIR}")
         push_heartbeat_log(f"[*] Tessdata source: {TESSDATA_SOURCE_DIR}")
-        push_heartbeat_log(f"[*] Tessdata runtime: {TESSDATA_DIR}")
+        push_heartbeat_log(f"[*] Tessdata runtime: {tessdata_dir}")
 
         sys.stderr = progress_stream
         hb_thread.start()
@@ -438,15 +462,48 @@ def run_ocr(target_path: str) -> Dict[str, Any]:
         hardware_threads = multiprocessing.cpu_count()
         safe_threads = max(1, hardware_threads - 2)
 
-        for path in file_paths:
+        success_count = 0
+        failed_msgs: List[str] = []
+        last_output: str = ""
+        for idx, path in enumerate(file_paths, 1):
+            if getattr(bridge, "is_cancelled", lambda: False)():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已完成 {success_count}/{len(file_paths)} 个）",
+                    "data": {"output_path": str(target if target.is_dir() else target.parent)},
+                }
+            if hasattr(bridge, "update_progress"):
+                bridge.update_progress(idx - 1, len(file_paths), f"OCR {path.name} ({idx}/{len(file_paths)})")
             result = _run_single_ocr(path, safe_threads)
-            if result.get("status") != "success":
-                return result
+            if result.get("status") == "success":
+                success_count += 1
+                last_output = str(result.get("data") or "")
+            else:
+                failed_msgs.append(f"{path.name}: {result.get('msg', '未知错误')}")
+                if target.is_file():
+                    return result
+            if hasattr(bridge, "update_progress"):
+                bridge.update_progress(idx, len(file_paths), f"OCR 已完成 {idx}/{len(file_paths)}")
+
+        if success_count == 0:
+            return {
+                "status": "error",
+                "msg": failed_msgs[0] if failed_msgs else "OCR 处理失败",
+                "data": None,
+            }
+
+        output_ref = last_output if target.is_file() and last_output else str(target if target.is_dir() else target.parent)
+        if failed_msgs:
+            return {
+                "status": "partial",
+                "msg": f"部分完成：成功 {success_count}/{len(file_paths)} 个，失败 {len(failed_msgs)} 个",
+                "data": {"output_path": output_ref},
+            }
 
         return {
             "status": "success",
-            "msg": f"共处理 {len(file_paths)} 个文件",
-            "data": None,
+            "msg": f"共处理 {success_count} 个文件",
+            "data": {"output_path": output_ref},
         }
 
     except Exception as e:

@@ -10,11 +10,28 @@ from openpyxl.styles import Font, Alignment, Border, Side
 from safe_output import new_output_file, publish_output
 
 os.environ["DISABLE_MODEL_SOURCE_CHECK"] = "True"
-try:
-    from rapidocr_onnxruntime import RapidOCR
-    ENGINE = RapidOCR()
-except Exception:
-    ENGINE = None
+ENGINE = None
+_ENGINE_INITIALIZED = False
+_ENGINE_LOCK = threading.Lock()
+
+
+def _get_ocr_engine():
+    """延迟加载 RapidOCR，避免应用启动时加载 ONNX 模型拖慢启动速度并常驻内存。"""
+    global ENGINE, _ENGINE_INITIALIZED
+    if ENGINE is not None:
+        return ENGINE
+    if _ENGINE_INITIALIZED:
+        return ENGINE
+    with _ENGINE_LOCK:
+        if ENGINE is not None or _ENGINE_INITIALIZED:
+            return ENGINE
+        _ENGINE_INITIALIZED = True
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            ENGINE = RapidOCR()
+        except Exception:
+            ENGINE = None
+        return ENGINE
 
 
 def _start_heartbeat(label, state, interval=5):
@@ -56,9 +73,10 @@ def get_standard_rate(ocr_rate_str: str):
         if "免" in ocr_rate_str: return 0.0
         return None
     val = int(nums[0])
-    if val in [13, 9, 6, 3, 1, 0]: return val / 100.0
+    if val in [13, 9, 6, 5, 3, 1, 0]: return val / 100.0
     if val % 10 == 1: return 0.01
     if val % 10 == 3: return 0.03
+    if val % 10 == 5: return 0.05
     if val % 10 == 6: return 0.06
     if str(val).endswith("13"): return 0.13
     return None
@@ -66,11 +84,14 @@ def get_standard_rate(ocr_rate_str: str):
 def calculate_rate_from_amounts(pre_tax: float, tax: float):
     if not pre_tax: return None
     actual_rate = tax / pre_tax
-    standards = [0.13, 0.09, 0.06, 0.03, 0.01, 0.00]
-    best_rate, min_diff = 0.01, 1.0
+    standards = [0.13, 0.09, 0.06, 0.05, 0.03, 0.01, 0.00]
+    best_rate, min_diff = None, 1.0
     for r in standards:
         diff = abs(actual_rate - r)
-        if diff < min_diff: min_diff, best_rate = diff, r
+        if diff < min_diff:
+            min_diff, best_rate = diff, r
+    if min_diff > 0.015:
+        return None
     return best_rate
 
 def to_float(s):
@@ -95,12 +116,13 @@ def parse_rate(rate_str: str):
     except Exception: return None
 
 def ocr_image_file(image_path: str, progress_callback=None) -> str:
-    if ENGINE is None:
+    engine = _get_ocr_engine()
+    if engine is None:
         return ""
     try:
         if progress_callback:
             progress_callback("OCR \u56fe\u50cf\u8bc6\u522b")
-        result, _ = ENGINE(image_path)
+        result, _ = engine(image_path)
         if result:
             if progress_callback:
                 progress_callback("OCR \u56fe\u50cf\u8bc6\u522b")
@@ -267,7 +289,7 @@ def extract_text_from_pdf(file_path: str, progress_callback=None) -> str:
     if len(clean_text(full_text)) >= 30:
         return full_text
 
-    if ENGINE is None:
+    if _get_ocr_engine() is None:
         return full_text
     try:
         with fitz.open(file_path) as doc:
@@ -336,10 +358,16 @@ def run_invoice(path, recursive):
         if not folder.is_dir():
             return {"status": "error", "msg": "请选择有效的发票文件夹"}
         files = list(folder.rglob("*.*") if recursive else folder.iterdir())
-        valid = [f for f in files if f.is_file() and f.suffix.lower() in (".pdf",".jpg",".png",".jpeg",".bmp") and not f.name.startswith("~$")]
+        valid = sorted(
+            [f for f in files if f.is_file() and f.suffix.lower() in (".pdf", ".jpg", ".png", ".jpeg", ".bmp") and not f.name.startswith("~$")],
+            key=lambda x: str(x).lower(),
+        )
         
         data_list, error_list, seen_invoices = [], [], {}
         for idx, f in enumerate(valid, 1):
+            if bridge.is_cancelled():
+                return {"status": "cancelled", "msg": f"任务已中止（已扫描 {idx - 1}/{len(valid)} 张发票）"}
+            bridge.update_progress(idx - 1, len(valid), f"识别发票 {f.name} ({idx}/{len(valid)})")
             bridge.update_terminal(f"[*] \u6b63\u5728\u5904\u7406\u53d1\u7968 ({idx}/{len(valid)}): {f.name}")
             ext = f.suffix.lower().lstrip(".")
             state = {"stage": "\u63d0\u53d6\u6587\u672c", "current": idx, "total": len(valid)}
@@ -379,7 +407,7 @@ def run_invoice(path, recursive):
         out_file = folder / "发票汇总表.xlsx"
         df_out = pd.DataFrame(data_list)[["发票代码", "发票号码", "开票日期", "税率", "金额(不含税)", "税额", "价税合计"]]
         bridge.update_terminal("[*] \u6b63\u5728\u5199\u5165\u53d1\u7968\u6c47\u603b Excel...")
-        with tempfile.TemporaryDirectory(prefix="invoice_") as tmp_dir:
+        with tempfile.TemporaryDirectory(prefix=".invoice_", dir=str(folder)) as tmp_dir:
             tmp_output = Path(tmp_dir) / out_file.name
             save_excel_formatted(df_out, str(tmp_output))
             out_file = publish_output(tmp_output, out_file)
@@ -390,6 +418,6 @@ def run_invoice(path, recursive):
                 stream.write("\n".join(error_list).encode("utf-8"))
             msg += f"，跳过/异常 {len(error_list)} 个 (详见 {error_file.name})"
             
-        return {"status": "success", "msg": msg}
+        return {"status": "success", "msg": msg, "data": {"output_path": str(out_file)}}
     except Exception as e:
         return {"status": "error", "msg": str(e)}

@@ -11,7 +11,7 @@ import threading
 import gc
 import pythoncom
 import win32com.client as win32
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Dict, Any, List, Optional
 from safe_output import new_output_directory
 
@@ -41,9 +41,11 @@ class WordSplitterEngine:
 
     def _clear_clipboard(self) -> None:
         try:
-            ctypes.windll.user32.OpenClipboard(None)
-            ctypes.windll.user32.EmptyClipboard()
-            ctypes.windll.user32.CloseClipboard()
+            if ctypes.windll.user32.OpenClipboard(None):
+                try:
+                    ctypes.windll.user32.EmptyClipboard()
+                finally:
+                    ctypes.windll.user32.CloseClipboard()
         except OSError:
             pass
 
@@ -60,12 +62,9 @@ class WordSplitterEngine:
                     # 尝试强制从样式名提取 (兼容不规范的标书排版)
                     if para.style and para.style.name:
                         s_name = para.style.name.replace(" ", "")
-                        if s_name.startswith("Heading"):
-                            try: lvl = int(s_name[7:])
-                            except ValueError: pass
-                        elif s_name.startswith("标题"):
-                            try: lvl = int(s_name[2:])
-                            except ValueError: pass
+                        m = re.fullmatch(r'(?:Heading|标题)(\d+)', s_name, re.IGNORECASE)
+                        if m:
+                            lvl = int(m.group(1))
                     
                     # 尝试从 XML 底层提取
                     if not lvl:
@@ -186,15 +185,19 @@ class WordSplitterEngine:
             out_dir.parent.mkdir(parents=True, exist_ok=True)
             out_path = new_output_directory(out_dir.resolve())
             res_container['out_dir'] = out_path.name
+            res_container['out_dir_full'] = str(out_path)
 
             for idx, node in enumerate(target_nodes):
-                if self._stop_event.is_set():
+                if self._stop_event.is_set() or bridge.is_cancelled():
+                    res_container['cancelled'] = True
                     break
+                bridge.update_progress(idx, total, f"拆解 Word ({idx + 1}/{total})")
                 start_pos = node['start']
                 end_pos = node['end']
 
-                safe_name = re.sub(r'[\x00-\x1f\\/:*?"<>|\r\n\t]', "_", node['para'].Range.Text.strip())[:80]
-                if not safe_name: safe_name = f"未命名拆分段_{idx + 1}"
+                safe_name = re.sub(r'[\x00-\x1f\\/:*?"<>|\r\n\t]', "_", node['para'].Range.Text.strip())[:80].rstrip(" .")
+                if not safe_name or PureWindowsPath(safe_name).is_reserved():
+                    safe_name = f"未命名拆分段_{idx + 1}"
 
                 res_container['msg'] = f"  └─ 正在拆分 ({idx + 1}/{total}): {safe_name[:20]}..."
 
@@ -208,10 +211,17 @@ class WordSplitterEngine:
                         new_doc = word.Documents.Add()
                         new_doc.Range().PasteAndFormat(16)
 
-                        # 清理头部自带的回车
+                        # 仅当首段为空回车且不含表格/图片时清理头部空段落，避免误删标题
                         try:
-                            if new_doc.Paragraphs.Count > 0:
-                                new_doc.Paragraphs(1).Range.Delete()
+                            if new_doc.Paragraphs.Count > 1:
+                                first_p = new_doc.Paragraphs(1)
+                                first_clean = re.sub(r'[\x00-\x1f\s]', '', first_p.Range.Text or '')
+                                if (
+                                    not first_clean
+                                    and first_p.Range.Tables.Count == 0
+                                    and first_p.Range.InlineShapes.Count == 0
+                                ):
+                                    first_p.Range.Delete()
                         except pythoncom.com_error:
                             pass
 
@@ -277,8 +287,9 @@ class WordSplitterEngine:
             res_container['status'] = 'error'
             res_container['error'] = str(e)
         finally:
-            for var in ['all_headings_dict', 'target_nodes', 'all_headings']:
-                if var in locals(): locals()[var].clear()
+            all_headings_dict.clear() if 'all_headings_dict' in locals() else None
+            target_nodes.clear() if 'target_nodes' in locals() else None
+            all_headings.clear() if 'all_headings' in locals() else None
             gc.collect()
 
             if source_doc:
@@ -309,7 +320,12 @@ def get_word_outline(doc_path: str) -> Dict[str, Any]:
             return {"status": "error", "status_text": "⚠️ 请先选择有效的 Word 文件", "options": []}
         counts = _engine.scan_outline(Path(doc_path))
         if not counts:
-            return {"recommended": None, "status_text": "❌ 未发现有效大纲(检查格式)", "options": ["无可用级别"]}
+            return {
+                "status": "error",
+                "recommended": None,
+                "status_text": "❌ 未发现有效大纲(检查格式)",
+                "options": ["无可用级别"],
+            }
 
         valid = [(l, c) for l, c in counts.items() if 1 < c <= 150]
         rec_lvl = max(valid, key=lambda x: x[1])[0] if valid else min(counts.keys())
@@ -322,7 +338,7 @@ def get_word_outline(doc_path: str) -> Dict[str, Any]:
             "status": "success"
         }
     except Exception as e:
-        return {"status": "error", "status_text": "⚠️ 分析出错", "options": []}
+        return {"status": "error", "status_text": f"⚠️ 分析出错: {e}", "options": []}
 
 
 @bridge.expose
@@ -352,9 +368,20 @@ def run_word_split(doc_path: str, out_dir: str, target_level_str: str, recommend
 
         if res_container.get('status') == 'error':
             raise RuntimeError(res_container.get('error'))
+        if res_container.get('cancelled'):
+            return {
+                "status": "cancelled",
+                "msg": "Word 拆解任务已由用户中止",
+                "data": {"output_path": res_container.get('out_dir_full', final_out_dir)},
+            }
 
         saved_dir = res_container.get('out_dir', f"按级别{target}拆分")
+        saved_dir_full = res_container.get('out_dir_full', final_out_dir)
         total_cnt = res_container.get('total', 0)
-        return {"status": "success", "msg": f"共拆解 {total_cnt} 个文档，保存至: {saved_dir}"}
+        return {
+            "status": "success",
+            "msg": f"共拆解 {total_cnt} 个文档，保存至: {saved_dir}",
+            "data": {"output_path": saved_dir_full},
+        }
     except Exception as e:
         return {"status": "error", "msg": str(e)}

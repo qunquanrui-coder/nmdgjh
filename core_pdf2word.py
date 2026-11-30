@@ -46,11 +46,11 @@ def _convert_image_mode(pdf_path, docx_path, dpi, progress_callback):
 
 def _run_editable_mode(f, out, res_container):
     """在独立子线程中运行耗时极高的解析引擎，防止堵塞 Web 界面"""
+    cv = None
     try:
         from pdf2docx import Converter
         cv = Converter(str(f))
         cv.convert(str(out))
-        cv.close()
         res_container['status'] = 'ok'
     except ImportError:
         res_container['status'] = 'error'
@@ -58,6 +58,12 @@ def _run_editable_mode(f, out, res_container):
     except Exception as e:
         res_container['status'] = 'error'
         res_container['error'] = str(e)
+    finally:
+        if cv is not None:
+            try:
+                cv.close()
+            except Exception:
+                pass
 
 def _run_image_mode(f, out, dpi, res_container):
     try:
@@ -72,73 +78,115 @@ def run_pdf2word(path_str, mode, dpi):
     try:
         if not (path_str or "").strip():
             return {"status": "error", "msg": "请选择要转换的 PDF 文件或文件夹"}
+
+        dpi_str = "" if dpi is None else str(dpi).strip()
+        try:
+            dpi_val = int(dpi_str) if dpi_str != "" else 150
+        except (TypeError, ValueError):
+            return {"status": "error", "msg": "DPI 必须是有效整数（建议 72 ~ 300）"}
+        if mode != "editable" and not (36 <= dpi_val <= 600):
+            return {"status": "error", "msg": "纯图模式 DPI 应在 36 ~ 600 之间"}
+
         p = Path(path_str.strip()).resolve()
         files = []
-        
+
         # 1. 完美支持传入文件夹进行递归扫描
         if p.is_file():
             files = [p]
         elif p.is_dir():
             bridge.update_terminal(f"[*] 检测到文件夹，正在扫描 PDF 文档: {p.name}")
-            files = list(p.rglob("*.pdf"))
+            files = sorted(p.rglob("*.pdf"), key=lambda x: str(x).lower())
         else:
             return {"status": "error", "msg": "选中的路径不存在或无效。"}
-            
+
         valid_files = [f for f in files if f.suffix.lower() == ".pdf" and not f.name.startswith("~$")]
-        
+
         if not valid_files:
             return {"status": "error", "msg": "该路径下未找到任何有效的 PDF 文件。"}
 
         # 2. 开始逐个转换
+        success_count = 0
+        failed_files = []
+        last_out = None
         for idx, f in enumerate(valid_files, 1):
+            if bridge.is_cancelled():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已完成 {success_count}/{len(valid_files)} 个）",
+                    "data": {"output_path": str(p if p.is_dir() else p.parent)},
+                }
             desired_out = f.with_suffix(".docx")
-            
+
+            bridge.update_progress(idx - 1, len(valid_files), f"转换 {f.name} ({idx}/{len(valid_files)})")
             bridge.update_terminal(f"[*] 正在转换 ({idx}/{len(valid_files)}): {f.name}")
-            time.sleep(0.1) # ✨ 核心修复：原生线程必须使用 time.sleep 避开协程冲突
-            
-            with tempfile.TemporaryDirectory(prefix=".pdf2word_", dir=str(f.parent)) as tmp_dir:
-                tmp_out = Path(tmp_dir) / desired_out.name
-                res_container = {'status': 'pending', 'msg': ''}
-                
-                # 3. 将高负载任务挂入独立线程
-                if mode == "editable":
-                    bridge.update_terminal("  └─ 正在深度分析排版 (若文件超大可能需要几分钟，请耐心等待)...")
-                    t = threading.Thread(target=_run_editable_mode, args=(f, tmp_out, res_container))
-                else:
-                    t = threading.Thread(target=_run_image_mode, args=(f, tmp_out, dpi, res_container))
-                
-                t.start()
-                
-                # 4. 看门狗心跳循环：让前端 WebSocket 保持存活，并实时打印日志
-                started_at = time.time()
-                last_heartbeat = 0.0
-                last_msg = ""
-                while t.is_alive():
-                    time.sleep(0.5) # keep the native worker thread responsive
-                    curr_msg = res_container.get('msg', '')
-                    if curr_msg and curr_msg != last_msg:
-                        bridge.update_terminal(curr_msg)
-                        last_msg = curr_msg
+            time.sleep(0.05)
 
-                    now = time.time()
-                    if now - last_heartbeat >= 5:
-                        elapsed = int(now - started_at)
-                        if mode == "editable":
-                            stage = "可编辑转换排版分析"
-                        else:
-                            stage = curr_msg or "纯图模式转换"
-                        bridge.update_terminal(f"⏳ [{f.name}] {stage} 进行中，已耗时 {elapsed}s")
-                        last_heartbeat = now
-                
-                if res_container.get('status') == 'error':
-                    raise RuntimeError(res_container.get('error'))
-                if not tmp_out.exists():
-                    raise RuntimeError(f"{f.name} 转换未生成有效输出文件")
-                    
-                out = publish_output(tmp_out, desired_out)
-            bridge.update_terminal(f"  └─ ✅ 成功保存至同目录: {out.name}")
+            try:
+                with tempfile.TemporaryDirectory(prefix=".pdf2word_", dir=str(f.parent)) as tmp_dir:
+                    tmp_out = Path(tmp_dir) / desired_out.name
+                    res_container = {'status': 'pending', 'msg': ''}
 
-        return {"status": "success", "msg": f"共计 {len(valid_files)} 个文件转换完毕！"}
+                    # 3. 将高负载任务挂入独立线程
+                    if mode == "editable":
+                        bridge.update_terminal("  └─ 正在深度分析排版 (若文件超大可能需要几分钟，请耐心等待)...")
+                        t = threading.Thread(target=_run_editable_mode, args=(f, tmp_out, res_container))
+                    else:
+                        t = threading.Thread(target=_run_image_mode, args=(f, tmp_out, dpi_val, res_container))
+
+                    t.start()
+
+                    # 4. 看门狗心跳循环：实时打印日志
+                    started_at = time.time()
+                    last_heartbeat = 0.0
+                    last_msg = ""
+                    while t.is_alive():
+                        time.sleep(0.5)
+                        curr_msg = res_container.get('msg', '')
+                        if curr_msg and curr_msg != last_msg:
+                            bridge.update_terminal(curr_msg)
+                            last_msg = curr_msg
+
+                        now = time.time()
+                        if now - last_heartbeat >= 5:
+                            elapsed = int(now - started_at)
+                            if mode == "editable":
+                                stage = "可编辑转换排版分析"
+                            else:
+                                stage = curr_msg or "纯图模式转换"
+                            bridge.update_terminal(f"⏳ [{f.name}] {stage} 进行中，已耗时 {elapsed}s")
+                            last_heartbeat = now
+
+                    if res_container.get('status') == 'error':
+                        raise RuntimeError(res_container.get('error'))
+                    if not tmp_out.exists():
+                        raise RuntimeError(f"{f.name} 转换未生成有效输出文件")
+
+                    out = publish_output(tmp_out, desired_out)
+                success_count += 1
+                last_out = out
+                bridge.update_terminal(f"  └─ ✅ 成功保存至同目录: {out.name}")
+            except Exception as file_err:
+                failed_files.append(f"{f.name}: {file_err}")
+                bridge.update_terminal(f"  └─ [x] 转换失败: {f.name} - {file_err}")
+                if p.is_file():
+                    return {"status": "error", "msg": str(file_err)}
+
+        if success_count == 0:
+            return {"status": "error", "msg": f"全部文件转换失败：{failed_files[0] if failed_files else '未知错误'}"}
+
+        output_ref = str(last_out if p.is_file() else p)
+        if failed_files:
+            return {
+                "status": "partial",
+                "msg": f"部分完成：成功 {success_count}/{len(valid_files)} 个，失败 {len(failed_files)} 个",
+                "data": {"output_path": output_ref},
+            }
+
+        return {
+            "status": "success",
+            "msg": f"共计 {success_count} 个文件转换完毕！",
+            "data": {"output_path": output_ref},
+        }
     except Exception as e: 
         import traceback
         traceback.print_exc()

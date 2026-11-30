@@ -82,44 +82,69 @@ def run_unlock(path, pwd, allow_empty, keep_suffix, mode, auto_retry):
     try:
         if path is None or not str(path).strip():
             return {"status": "error", "msg": "请选择需要解密的 PDF 文件或文件夹"}
-        root = Path(path).resolve()
+        root = Path(str(path).strip()).resolve()
+        if not root.exists():
+            return {"status": "error", "msg": "选中的路径不存在"}
         if root.is_file():
             targets = [str(root)] if root.suffix.lower() == ".pdf" else []
         else:
-            targets = [
+            targets = sorted(
                 str(f) for f in root.rglob("*.pdf")
                 if f.is_file() and "_unlocked" not in f.name and not f.name.startswith(("~$", ".unlock-"))
-            ]
+            )
         if not targets: return {"status": "error", "msg": "未找到需要处理的PDF"}
 
         # 隔离原生 PDF 库，避免子进程异常导致桌面程序崩溃。
         ctx = mp.get_context("spawn")
         q = ctx.Queue()
+        proc = None
         try:
             args = (targets, pwd, allow_empty, keep_suffix, int(mode), auto_retry)
             proc = ctx.Process(target=_worker_process_entry, args=(args, q), daemon=True)
             proc.start()
+            bridge.register_process(proc)
 
+            processed_logs = 0
             while True:
+                if bridge.is_cancelled():
+                    try:
+                        proc.terminate()
+                        proc.join(timeout=1)
+                    except Exception:
+                        pass
+                    return {"status": "cancelled", "msg": "解密任务已由用户中止"}
                 try:
-                    kind, payload = q.get(timeout=0.5)
+                    kind, payload = q.get(timeout=0.35)
                 except Empty:
                     if proc.is_alive():
                         continue
-                    # The worker can finish between the timeout and is_alive().
                     try:
                         kind, payload = q.get_nowait()
                     except Empty:
                         return {"status": "error", "msg": f"解密子进程未返回结果 (exitcode={proc.exitcode})"}
                 if kind == "log":
                     bridge.update_terminal(payload)
+                    if payload.startswith("[√]") or payload.startswith("[x]"):
+                        processed_logs += 1
+                        bridge.update_progress(processed_logs, len(targets), f"解密进度 {processed_logs}/{len(targets)}")
                 elif kind == "done":
                     succeeded, failed, first_failure = payload
                     break
 
             proc.join(timeout=1)
         finally:
+            bridge.unregister_process(proc)
+            if proc is not None and proc.is_alive():
+                try:
+                    proc.terminate()
+                    proc.join(timeout=1)
+                except Exception:
+                    pass
             q.close()
+            try:
+                q.join_thread()
+            except Exception:
+                pass
 
         status = "error" if not succeeded else "partial" if failed else "success"
         msg = f"解密完成，成功 {succeeded} 个，失败 {failed} 个"
