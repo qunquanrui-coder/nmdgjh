@@ -959,6 +959,7 @@ def _smart_compress_docx(
             return {"status": "cancelled", "msg": "任务已由用户中止。"}
 
         mid_p = (low_p + high_p) / 2.0
+        bridge.update_progress(20 + int((i + 1) * 70 / max_iters), 100, f"Word 智能压缩迭代 {i+1}/{max_iters} (压力 {int(mid_p*100)}%)")
         out_t = tmp_dir / f"smart_w_{i+1}_{int(mid_p*100)}.docx"
         tier_replaced = {"high": 0, "medium": 0, "low": 0}
 
@@ -1246,6 +1247,7 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                     return {"status": "success", "msg": "原文件已不大于目标大小，无需压缩。"}
 
                 # 第一步：无损瘦身
+                bridge.update_progress(15, 100, f"无损结构优化: {original_input.name}")
                 lossless_pdf = tmp_dir / "lossless_optimized.pdf"
                 ok, info = lossless_pdf_optimize(in_p, lossless_pdf)
                 safe_update_terminal(f"[*] {info}")
@@ -1274,6 +1276,7 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
 
                 # 第二步（智能模式）：按图清晰度分级压缩
                 if use_smart:
+                    bridge.update_progress(35, 100, f"智能清晰度分级分析: {original_input.name}")
                     smart_candidates = _smart_compress_pdf_pass(
                         work_input=work_input,
                         work_size=work_size,
@@ -1320,6 +1323,7 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                                 return {"status": "error", "msg": "UI 已关闭，操作终止。"}
 
                             dpi = dpis[i] if i < len(dpis) else dpis[-1]
+                            bridge.update_progress(55 + int((i + 1) * 40 / max_iters), 100, f"Ghostscript 第 {i+1}/{max_iters} 轮 (DPI={dpi})")
                             safe_update_terminal(f"[*] PDF 迭代 {i+1}/{max_iters}: 预计 DPI={dpi}")
 
                             out_t = tmp_dir / f"gs_round_{i+1}_{dpi}.pdf"

@@ -208,8 +208,12 @@ def process_pdf_core(pdf_path: Path) -> Tuple[str, List[int]]:
         deleted_pages: List[int] = []
 
         for i in range(total_pages):
+            if bridge.is_cancelled():
+                doc.close()
+                return "已中止", []
             if (i + 1) % 10 == 0 or i == total_pages - 1:
                 safe_update_terminal(f"[*] PDF 引擎扫描: [{pdf_path.name}] {i + 1}/{total_pages}...")
+                bridge.update_progress(i + 1, total_pages, f"扫描 {pdf_path.name} ({i + 1}/{total_pages})")
 
             page = doc[i]
             is_blank, _ = pdf_page_is_blank(page)
@@ -477,6 +481,8 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
         current_total = total_pages
         needs_repaginate = False
         while i >= 1:
+            if bridge.is_cancelled():
+                return "已中止", []
             if needs_repaginate:
                 try:
                     doc.Repaginate()
@@ -489,6 +495,8 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
                 i = current_total
 
             heartbeat_state.update({"stage": "动态扫描并清理", "current": i, "total": current_total})
+            if i % 10 == 0 or i == current_total or i == 1:
+                bridge.update_progress(max(1, current_total - i + 1), max(1, current_total), f"检查 {word_path.name} 第 {i}/{current_total} 页")
             if i % 10 == 0 or i == current_total:
                 safe_update_terminal(f"[*] [{word_path.name}] 当前检查页 {i}/{current_total}...")
 
@@ -676,6 +684,13 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
             else:
                 status_text, changed_pages = process_word_core(f)
 
+            if status_text == "已中止" or bridge.is_cancelled():
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已处理 {processed - 1}/{len(files)} 个文件，累计处理 {total_changed} 页）",
+                    "data": {"output_path": str(root)},
+                }
+
             total_changed += len(changed_pages)
 
             if status_text in error_statuses:
@@ -687,7 +702,8 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
                 safe_update_terminal(f"[*] {f.name}: {status_text}")
             bridge.update_progress(idx, len(files), f"已完成 {idx}/{len(files)}")
 
-        output_ref = str(root if root.is_dir() else root.parent)
+        # 单文件模式返回具体文件本身（而非父目录），避免接力到下一个工具时误处理整个目录
+        output_ref = str(root)
         if failed_files and len(failed_files) == processed:
             return {
                 "status": "error",

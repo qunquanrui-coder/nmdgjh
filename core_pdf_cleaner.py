@@ -63,9 +63,18 @@ def run_pdf_cleaner(path_str: str):
                 total_pages = len(doc)
 
                 for page_num in range(total_pages):
-                    if page_num % 10 == 0:
-                        bridge.update_terminal(f"  └─ 正在扫描页面 {page_num + 1}/{total_pages}...")
-                        time.sleep(0.01)
+                    if bridge.is_cancelled():
+                        return {
+                            "status": "cancelled",
+                            "msg": f"任务已中止（已完成 {success_count}/{len(pdf_files)} 个）",
+                            "data": {"output_path": str(output_dir)},
+                        }
+                    if page_num % 10 == 0 or page_num == total_pages - 1:
+                        if len(pdf_files) == 1:
+                            bridge.update_progress(page_num + 1, total_pages, f"去黑边 {pdf_path.name}: {page_num + 1}/{total_pages} 页")
+                        if page_num % 10 == 0:
+                            bridge.update_terminal(f"  └─ 正在扫描页面 {page_num + 1}/{total_pages}...")
+                            time.sleep(0.01)
 
                     page = doc[page_num]
                     page.set_cropbox(page.mediabox)

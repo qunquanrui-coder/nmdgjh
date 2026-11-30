@@ -188,10 +188,17 @@ def run_diff(a_path, b_path, strict):
             if docx is None:
                 return {"status": "error", "msg": "未安装 python-docx 依赖"}
             bridge.update_terminal("[*] 正在进行 Word 段落深度比对...")
+            bridge.update_progress(15, 100, f"读取 {a.name}")
             progress(f"读取 {a.name}")
             a_lines = _read_docx_lines(a, progress)
+            if bridge.is_cancelled():
+                return {"status": "cancelled", "msg": "比对任务已由用户中止"}
+            bridge.update_progress(45, 100, f"读取 {b.name}")
             progress(f"读取 {b.name}")
             b_lines = _read_docx_lines(b, progress)
+            if bridge.is_cancelled():
+                return {"status": "cancelled", "msg": "比对任务已由用户中止"}
+            bridge.update_progress(75, 100, "比对差异并生成报告")
             changes = _diff_text(a_lines, b_lines, progress)
             out = b.parent / f"{b.stem}_Word对比报告.xlsx"
             progress("写入对比报告")
@@ -221,6 +228,9 @@ def run_diff(a_path, b_path, strict):
                 changes = []
                 sheets = sorted(set(wa.sheetnames) | set(wb.sheetnames))
                 for sheet_idx, s in enumerate(sheets, 1):
+                    if bridge.is_cancelled():
+                        return {"status": "cancelled", "msg": "比对任务已由用户中止"}
+                    bridge.update_progress(sheet_idx - 1, max(1, len(sheets)), f"比对工作表 {s} ({sheet_idx}/{len(sheets)})")
                     try:
                         sa = wa[s] if s in wa.sheetnames else None
                         sb = wb[s] if s in wb.sheetnames else None

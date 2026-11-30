@@ -623,6 +623,13 @@ def _replace_one_target_with_source_pdf_folder(
     success_count = 0
     failed: list[str] = []
     for idx, source_pdf in enumerate(source_pdfs, 1):
+        if bridge.is_cancelled():
+            return {
+                "handled": True,
+                "status": "cancelled",
+                "msg": f"任务已中止（已生成 {success_count}/{len(source_pdfs)} 个）",
+            }
+        bridge.update_progress(idx - 1, len(source_pdfs), f"生成 {source_pdf.name} ({idx}/{len(source_pdfs)})")
         output_path = _unique_output_path(output_dir / source_pdf.name)
         bridge.update_terminal(f"[*] 正在生成 ({idx}/{len(source_pdfs)}): {source_pdf.name}")
         try:
@@ -632,6 +639,7 @@ def _replace_one_target_with_source_pdf_folder(
         except Exception as exc:
             failed.append(f"{source_pdf.name}: {exc}")
             bridge.update_terminal(f"  └─ [x] 失败: {source_pdf.name} - {exc}")
+        bridge.update_progress(idx, len(source_pdfs), f"已生成 {idx}/{len(source_pdfs)}")
 
     if success_count == 0:
         return {
@@ -717,12 +725,13 @@ def run_pdf_replace(
 
         success_count = 0
         failed: list[str] = []
+        last_saved_path: Path | None = None
         for idx, pdf_path in enumerate(pdf_files, 1):
             if bridge.is_cancelled():
                 return {
                     "status": "cancelled",
                     "msg": f"任务已中止（已完成 {success_count}/{len(pdf_files)} 个）",
-                    "data": {"output_path": str(output_root)},
+                    "data": {"output_path": str(last_saved_path if (target_path.is_file() and last_saved_path) else output_root)},
                 }
             bridge.update_progress(idx - 1, len(pdf_files), f"换页 {pdf_path.name} ({idx}/{len(pdf_files)})")
             if target_path.is_file():
@@ -740,10 +749,12 @@ def run_pdf_replace(
                 else:
                     saved_path = _replace_pages_in_one_pdf(pdf_path, output_path, target_pages, source_path, source_pages)
                 success_count += 1
+                last_saved_path = saved_path
                 bridge.update_terminal(f"  └─ ✅ 保存成功: {saved_path}")
             except Exception as exc:
                 failed.append(f"{pdf_path.name}: {exc}")
                 bridge.update_terminal(f"  └─ [x] 失败: {pdf_path.name} - {exc}")
+            bridge.update_progress(idx, len(pdf_files), f"已换页 {idx}/{len(pdf_files)}")
 
         if success_count == 0:
             return {"status": "error", "msg": "没有成功处理任何 PDF；" + "；".join(failed[:3])}
@@ -751,7 +762,7 @@ def run_pdf_replace(
         msg = f"成功换页 {success_count}/{len(pdf_files)} 个 PDF"
         if failed:
             msg += f"，失败 {len(failed)} 个"
-        output_ref = str(output_root)
+        output_ref = str(last_saved_path if (target_path.is_file() and last_saved_path is not None) else output_root)
         return {
             "status": "partial" if failed else "success",
             "msg": msg,

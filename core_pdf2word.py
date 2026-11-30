@@ -23,9 +23,12 @@ def _convert_image_mode(pdf_path, docx_path, dpi, progress_callback):
             
             total = len(doc)
             for i in range(total):
+                if bridge.is_cancelled():
+                    raise InterruptedError("任务已由用户中止")
                 # 每渲染 2 页发一次心跳进度到前端
-                if i % 2 == 0: 
+                if i % 2 == 0 or i == total - 1:
                     progress_callback(f"  └─ 正在固化图片页 {i+1}/{total}...")
+                    bridge.update_progress(i + 1, total, f"固化图片页 {i + 1}/{total}")
                     
                 pix = doc[i].get_pixmap(matrix=fitz.Matrix(int(dpi)/72, int(dpi)/72), alpha=False)
                 img_p = Path(tmp_dir) / f"{i}.png"
@@ -69,6 +72,8 @@ def _run_image_mode(f, out, dpi, res_container):
     try:
         _convert_image_mode(f, out, dpi, lambda msg: res_container.update({'msg': msg}))
         res_container['status'] = 'ok'
+    except InterruptedError:
+        res_container['status'] = 'cancelled'
     except Exception as e:
         res_container['status'] = 'error'
         res_container['error'] = str(e)
@@ -156,6 +161,12 @@ def run_pdf2word(path_str, mode, dpi):
                             bridge.update_terminal(f"⏳ [{f.name}] {stage} 进行中，已耗时 {elapsed}s")
                             last_heartbeat = now
 
+                    if res_container.get('status') == 'cancelled':
+                        return {
+                            "status": "cancelled",
+                            "msg": f"任务已中止（已完成 {success_count}/{len(valid_files)} 个）",
+                            "data": {"output_path": str(last_out if (p.is_file() and last_out) else (p if p.is_dir() else p.parent))},
+                        }
                     if res_container.get('status') == 'error':
                         raise RuntimeError(res_container.get('error'))
                     if not tmp_out.exists():

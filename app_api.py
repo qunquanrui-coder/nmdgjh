@@ -23,7 +23,7 @@ import bridge
 
 _logger = logging.getLogger("app_api")
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.1"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
@@ -398,6 +398,8 @@ def get_system_status():
 
 _com_lock = threading.Lock()
 _import_lock = threading.Lock()
+_run_state_lock = threading.Lock()
+_active_run_tasks = 0
 
 COM_TASKS = {
     "run_word_split",
@@ -498,6 +500,7 @@ class AppApi:
 
     @staticmethod
     def _run_function(func_name, func, *args, **kwargs):
+        global _active_run_tasks
         need_com = func_name in COM_TASKS
         is_long_task = func_name.startswith("run_")
         com_initialized = False
@@ -505,8 +508,11 @@ class AppApi:
         try:
             _logger.info("Starting API task: %s", func_name)
             if is_long_task:
-                bridge.reset_cancel()
-                bridge.update_progress(0, 100, "引擎启动中...")
+                with _run_state_lock:
+                    if _active_run_tasks == 0:
+                        bridge.reset_cancel()
+                        bridge.update_progress(0, 100, "引擎启动中...")
+                    _active_run_tasks += 1
 
             if need_com:
                 pythoncom.CoInitialize()
@@ -528,7 +534,10 @@ class AppApi:
 
         finally:
             if is_long_task:
-                bridge.update_progress(0, 0, "")
+                with _run_state_lock:
+                    _active_run_tasks = max(0, _active_run_tasks - 1)
+                    if _active_run_tasks == 0:
+                        bridge.update_progress(0, 0, "")
             if com_initialized:
                 try:
                     pythoncom.CoUninitialize()

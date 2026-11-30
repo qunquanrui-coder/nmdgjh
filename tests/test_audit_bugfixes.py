@@ -292,6 +292,99 @@ class AuditBugfixTests(unittest.TestCase):
             self.assertIn(fn_name, app_api.LAZY_MODULE_MAP)
             self.assertIsNotNone(app_api._resolve_exposed_function(fn_name))
 
+    def test_single_file_tools_return_exact_file_not_parent_directory(self):
+        """Audit regression: single-file output_path must not return parent folder (e.g. Desktop)."""
+        import core_pdf_replace
+        import core_word2pdf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. core_blank_page single PDF
+            pdf = root / "doc.pdf"
+            with fitz.open() as doc:
+                doc.new_page().insert_text((30, 30), "Hello")
+                doc.save(pdf)
+            res_blank = core_blank_page.run_rm_blank(str(pdf))
+            self.assertEqual(res_blank["status"], "success")
+            self.assertEqual(Path(res_blank["data"]["output_path"]).resolve(), pdf.resolve())
+
+            # 2. core_pdf_replace single PDF
+            repl = root / "repl.pdf"
+            with fitz.open() as doc:
+                doc.new_page().insert_text((30, 30), "Replaced")
+                doc.save(repl)
+            res_rep = core_pdf_replace.run_pdf_replace(str(pdf), "1", str(repl), "1")
+            self.assertEqual(res_rep["status"], "success")
+            rep_out = Path(res_rep["data"]["output_path"]).resolve()
+            self.assertTrue(rep_out.is_file(), f"Expected file, got {rep_out}")
+            self.assertNotEqual(rep_out, root.resolve())
+
+            # 3. core_word2pdf single file
+            src_docx = root / "single.docx"
+            src_docx.touch()
+
+            class FakeDoc:
+                TablesOfContents = type("ToCs", (), {"Count": 0})()
+                def Repaginate(self): pass
+                def Close(self, *args): pass
+                def ExportAsFixedFormat(self, path, *args, **kwargs):
+                    Path(path).write_bytes(b"%PDF-1.4")
+
+            class FakeWord:
+                def __init__(self, *_a, **_kw):
+                    self.AutomationSecurity = None
+                    self.Options = type("Opt", (), {})()
+                    self.Documents = self
+                def Open(self, *args, **kwargs):
+                    return FakeDoc()
+                def Quit(self, *args): pass
+
+            with patch.object(core_word2pdf.ComManager, "init"), \
+                 patch.object(core_word2pdf.ComManager, "uninit"), \
+                 patch.object(core_word2pdf.win32com.client, "DispatchEx", side_effect=FakeWord):
+                res_w2p = core_word2pdf.run_word2pdf(str(src_docx), False, False, False, "标题", False)
+            self.assertEqual(res_w2p["status"], "success", res_w2p)
+            w2p_out = Path(res_w2p["data"]["output_path"]).resolve()
+            self.assertTrue(w2p_out.is_file(), f"Expected single PDF output, got {w2p_out}")
+            self.assertEqual(w2p_out.name, "single.pdf")
+
+    def test_per_page_cancellation_in_cleaner_and_pdf2word(self):
+        import bridge
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "pages.pdf"
+            with fitz.open() as doc:
+                for i in range(3):
+                    doc.new_page().insert_text((30, 30), f"Page {i + 1}")
+                doc.save(pdf)
+
+            bridge.request_cancel()
+            try:
+                self.assertEqual(core_pdf_cleaner.run_pdf_cleaner(str(pdf))["status"], "cancelled")
+                self.assertEqual(core_pdf2word.run_pdf2word(str(pdf), "image", 72)["status"], "cancelled")
+            finally:
+                bridge.reset_cancel()
+
+    def test_ocr_hidden_subprocess_respects_cancel_signal(self):
+        import bridge
+        import subprocess
+        bridge.request_cancel()
+        try:
+            with core_ocr.hidden_subprocess_windows():
+                with self.assertRaises(RuntimeError):
+                    subprocess.Popen(["cmd", "/c", "echo", "hi"])
+        finally:
+            bridge.reset_cancel()
+
+    def test_all_primary_tool_inputs_have_path_meta_elements(self):
+        html = (Path(__file__).resolve().parent.parent / "web" / "index.html").read_text(encoding="utf-8")
+        for input_id in (
+            "p2w-path", "rmblank-path", "pdfclean-path", "pdfreplace-target",
+            "pdfreplace-source", "split-path", "wsplit-path", "wmerge-dir",
+            "unlock-path", "comp-path", "ocr-path", "i2p-path", "w2p-path",
+            "p2i-path", "inv-path", "diff-f1", "diff-f2",
+        ):
+            self.assertIn(f'id="meta-{input_id}"', html, f"Missing metadata preview element for {input_id}")
+
 
 if __name__ == "__main__":
     unittest.main()

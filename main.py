@@ -90,12 +90,16 @@ def _bind_drag_and_drop(window) -> None:
                 if paths:
                     app_api._remember_path_dir(paths[0])
                     bridge.call_frontend("handle_dropped_paths", paths)
+                else:
+                    bridge.call_frontend("hide_drop_overlay")
             except Exception as err:
                 logging.getLogger("main").warning("Drag-drop handler error: %s", err)
+                bridge.call_frontend("hide_drop_overlay")
 
-        window.dom.document.events.dragenter += DOMEventHandler(on_drag, True, True)
-        window.dom.document.events.dragover += DOMEventHandler(on_drag, True, True)
-        window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+        # stop_propagation=False，确保前端 drag/drop 视觉遮罩状态始终可同步清理
+        window.dom.document.events.dragenter += DOMEventHandler(on_drag, True, False)
+        window.dom.document.events.dragover += DOMEventHandler(on_drag, True, False)
+        window.dom.document.events.drop += DOMEventHandler(on_drop, True, False)
     except Exception as e:
         logging.getLogger("main").info("Drag-drop binding skipped: %s", e)
 

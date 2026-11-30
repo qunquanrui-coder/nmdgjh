@@ -204,6 +204,7 @@ def run_word2pdf(
 
         success_count = 0
         failed_items: List[str] = []
+        last_output_path: Optional[Path] = None
 
         for i, src in enumerate(files, 1):
             if bridge.is_cancelled():
@@ -265,11 +266,14 @@ def run_word2pdf(
                 try:
                     actual_out = publish_output(tmp_out, out)
                     bridge.update_terminal(f"[√] 完成: {actual_out.name}")
+                    last_output_path = actual_out
                     success_count += 1
                 except OSError as exc:
                     keep_tmp = True
                     bridge.update_terminal(f"[!] 保存失败，已保留临时结果: {tmp_out.name} ({exc})")
+                    last_output_path = tmp_out
                     success_count += 1
+                bridge.update_progress(i, len(files), f"已导出 {i}/{len(files)}")
 
             except pywintypes.com_error as e:
                 bridge.update_terminal(f"❌ 失败 {src.name}: COM 交互错误 {e}")
@@ -296,7 +300,7 @@ def run_word2pdf(
                 if i % 10 == 0:
                     gc.collect()
 
-        output_ref = str(root if root.is_dir() else root.parent)
+        output_ref = str(last_output_path if (root.is_file() and last_output_path is not None) else root)
         if failed_items and success_count == 0:
             return {
                 "status": "error",

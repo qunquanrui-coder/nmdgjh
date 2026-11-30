@@ -22,7 +22,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <h2>泉泉的百宝箱</h2>
-              <span class="version-pill" id="app-version">v2.2.0</span>
+              <span class="version-pill" id="app-version">v2.2.1</span>
             </div>
             <div class="brand-sub">本地办公文档工具集</div>
           </div>
@@ -291,6 +291,7 @@
                 <button type="button" class="btn-secondary" onclick="selectFile('pdfclean-path', 'pdf')">选文件</button>
                 <button type="button" class="btn-secondary" onclick="selectFolder('pdfclean-path')">选文件夹</button>
               </div>
+              <div class="path-meta" id="meta-pdfclean-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">单文件输出至同目录 *_去边.pdf，文件夹输出至「已去边」子目录</span>
@@ -332,6 +333,7 @@
                 <button type="button" class="btn-secondary" onclick="selectFile('pdfreplace-source', 'pdf_or_image')">选文件</button>
                 <button type="button" class="btn-secondary" onclick="selectFolder('pdfreplace-source')">选来源文件夹</button>
               </div>
+              <div class="path-meta" id="meta-pdfreplace-source"></div>
 
               <div class="input-group">
                 <label>来源页码</label>
@@ -382,6 +384,7 @@
                 <button type="button" class="btn-secondary" onclick="selectFile('ocr-path', 'pdf')">选文件</button>
                 <button type="button" class="btn-secondary" onclick="selectFolder('ocr-path')">选文件夹</button>
               </div>
+              <div class="path-meta" id="meta-ocr-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">文件夹模式会自动跳过已生成的 *_可搜索.pdf</span>
@@ -407,6 +410,7 @@
                 <button type="button" class="btn-secondary" onclick="selectFile('rmblank-path', 'word_pdf')">选文件</button>
                 <button type="button" class="btn-secondary" onclick="selectFolder('rmblank-path')">选文件夹</button>
               </div>
+              <div class="path-meta" id="meta-rmblank-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">备份失败时将自动中止清理，确保原文档绝对安全</span>
@@ -513,6 +517,7 @@
                 </div>
                 <button type="button" class="btn-secondary" onclick="selectWordFileForSplit('wsplit-path')">选择并分析大纲</button>
               </div>
+              <div class="path-meta" id="meta-wsplit-path"></div>
               <div class="input-group">
                 <label>输出目录</label>
                 <div class="field-with-clear">
@@ -552,6 +557,7 @@
                 </div>
                 <button type="button" class="btn-secondary" onclick="selectFolder('wmerge-dir')">选择目录</button>
               </div>
+              <div class="path-meta" id="meta-wmerge-dir"></div>
               <div class="input-group">
                 <label>输出文件名</label>
                 <input type="text" id="wmerge-name" value="合并版.docx" placeholder="输入合并后的文件名（自动补全 .docx）">
@@ -678,6 +684,7 @@
                 </div>
                 <button type="button" class="btn-secondary" onclick="selectFolder('i2p-path')">选文件夹</button>
               </div>
+              <div class="path-meta" id="meta-i2p-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">每个含图目录将自动生成与目录同名的 PDF 文件</span>
@@ -703,6 +710,7 @@
                 <button type="button" class="btn-secondary" onclick="selectFile('w2p-path', 'office')">选文件</button>
                 <button type="button" class="btn-secondary" onclick="selectFolder('w2p-path')">选文件夹</button>
               </div>
+              <div class="path-meta" id="meta-w2p-path"></div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="w2p-doc">
@@ -773,6 +781,7 @@
                 </div>
                 <button type="button" class="btn-secondary" onclick="selectFolder('inv-path')">选文件夹</button>
               </div>
+              <div class="path-meta" id="meta-inv-path"></div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="inv-rec" checked>
@@ -803,6 +812,7 @@
                 </div>
                 <button type="button" class="btn-secondary" onclick="selectFile('diff-f1', 'diff')">选文件</button>
               </div>
+              <div class="path-meta" id="meta-diff-f1"></div>
               <div class="input-group">
                 <label>修改后文件</label>
                 <div class="field-with-clear">
@@ -811,6 +821,7 @@
                 </div>
                 <button type="button" class="btn-secondary" onclick="selectFile('diff-f2', 'diff')">选文件</button>
               </div>
+              <div class="path-meta" id="meta-diff-f2"></div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="diff-strict" checked>
@@ -852,6 +863,7 @@
             <option value="comp">→ 文档极限瘦身</option>
             <option value="rmblank">→ 空白页智能清理</option>
             <option value="w2p">→ Office 转 PDF</option>
+            <option value="wsplit">→ Word 目录拆解</option>
             <option value="pdfreplace">→ PDF 精准换页</option>
             <option value="pdfclean">→ 扫描件去黑边</option>
             <option value="ocr">→ PDF OCR 增强</option>
@@ -885,6 +897,6 @@
     </main>
   </div>
 
-  <script src="script.js?v=10"></script>
+  <script src="script.js?v=11"></script>
 </body>
 </html>

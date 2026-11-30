@@ -246,9 +246,12 @@ def hidden_subprocess_windows():
         return
 
     original_popen = subprocess.Popen
+    spawned = []
 
     class SilentPopen(original_popen):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
+            if getattr(bridge, "is_cancelled", lambda: False)():
+                raise RuntimeError("任务已由用户中止")
             startupinfo = kwargs.get("startupinfo")
             if startupinfo is None:
                 startupinfo = subprocess.STARTUPINFO()
@@ -257,12 +260,18 @@ def hidden_subprocess_windows():
             kwargs["startupinfo"] = startupinfo
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x08000000
             super().__init__(*args, **kwargs)
+            spawned.append(self)
+            if hasattr(bridge, "register_process"):
+                bridge.register_process(self)
 
     subprocess.Popen = SilentPopen
     try:
         yield
     finally:
         subprocess.Popen = original_popen
+        for proc in spawned:
+            if hasattr(bridge, "unregister_process"):
+                bridge.unregister_process(proc)
 
 
 # ---------------------------------------------------------
@@ -300,6 +309,8 @@ class OCRProgressStream:
                 push_heartbeat_log(
                     f"⏳ [{self.file_name}] OCR 扫描中: 第 {current} 页 / 共 {total} 页"
                 )
+                if hasattr(bridge, "update_progress"):
+                    bridge.update_progress(int(current), int(total), f"OCR {self.file_name}: {current}/{total} 页")
         except Exception:
             pass
 
@@ -425,6 +436,9 @@ def _run_single_ocr(path: Path, safe_threads: int) -> Dict[str, Any]:
 
     except Exception as e:
         sys.stderr = original_stderr
+        if getattr(bridge, "is_cancelled", lambda: False)():
+            push_heartbeat_log(f"[!] [{path.name}] OCR 任务已由用户中止")
+            return {"status": "cancelled", "msg": "OCR 任务已由用户中止", "data": None}
         push_heartbeat_log(f"❌ [{path.name}] OCR 处理失败: {str(e)}")
         return {"status": "error", "msg": f"OCR 处理失败: {str(e)}", "data": None}
 
@@ -478,6 +492,12 @@ def run_ocr(target_path: str) -> Dict[str, Any]:
             if result.get("status") == "success":
                 success_count += 1
                 last_output = str(result.get("data") or "")
+            elif result.get("status") == "cancelled":
+                return {
+                    "status": "cancelled",
+                    "msg": f"任务已中止（已完成 {success_count}/{len(file_paths)} 个）",
+                    "data": {"output_path": str(target if target.is_dir() else target.parent)},
+                }
             else:
                 failed_msgs.append(f"{path.name}: {result.get('msg', '未知错误')}")
                 if target.is_file():

@@ -1,9 +1,11 @@
 // 全局状态
 let wsplit_recommended = null;
 let lastOutputPath = "";
+let lastRelayPath = "";
 let cachedLogDir = "";
 let sessionCompletedCount = 0;
 let currentViewId = "dashboard";
+let dragDepth = 0;
 const runningTasks = new Set();
 
 const PRIMARY_INPUT_BY_VIEW = {
@@ -310,7 +312,7 @@ async function cancelActiveTask() {
 }
 
 // ==================== 结果横幅、打开输出 & 一键接力 ====================
-function showResultBanner(status, message, outputPath) {
+function showResultBanner(status, message, openPath, relayPath = "") {
   const banner = document.getElementById("result-banner");
   const badge = document.getElementById("result-banner-badge");
   const msgEl = document.getElementById("result-banner-msg");
@@ -327,17 +329,18 @@ function showResultBanner(status, message, outputPath) {
   msgEl.textContent = message || "";
   msgEl.title = message || "";
 
-  lastOutputPath = outputPath || "";
+  lastOutputPath = openPath || "";
+  lastRelayPath = relayPath || "";
   openBtn.style.display = lastOutputPath ? "inline-flex" : "none";
   if (relaySel) {
     relaySel.value = "";
-    relaySel.style.display = lastOutputPath && status !== "error" ? "inline-block" : "none";
+    relaySel.style.display = lastRelayPath && status !== "error" ? "inline-block" : "none";
   }
 }
 
 function relayOutputToTool(selectEl) {
   const targetView = selectEl?.value;
-  if (!targetView || !lastOutputPath) return;
+  if (!targetView || !lastRelayPath) return;
   const inputId = PRIMARY_INPUT_BY_VIEW[targetView];
   if (!inputId) return;
 
@@ -345,8 +348,11 @@ function relayOutputToTool(selectEl) {
   switchView(targetView, navItem);
   const inputEl = document.getElementById(inputId);
   if (inputEl) {
-    inputEl.value = lastOutputPath;
-    inspectPathForInput(inputId, lastOutputPath);
+    inputEl.value = lastRelayPath;
+    inspectPathForInput(inputId, lastRelayPath);
+    if (targetView === "wsplit") {
+      analyzeWordOutlinePath(lastRelayPath);
+    }
   }
   selectEl.value = "";
   showToast(`已将输出带入「${TASK_LABELS[targetView] || targetView}」`, "info");
@@ -558,6 +564,7 @@ function setCompressPreset(size, unit) {
   const unitEl = document.getElementById("comp-unit");
   if (sizeEl) sizeEl.value = String(size);
   if (unitEl) unitEl.value = unit;
+  savePreferences();
 }
 
 function togglePasswordVisibility(inputId, btnEl) {
@@ -598,10 +605,15 @@ async function inspectPathForInput(inputId, pathStr) {
     metaEl.classList.toggle("warn", Boolean(info.needs_pass || info.encrypted));
 
     if (inputId === "split-path" && info.pages) {
+      const startEl = document.getElementById("split-start");
       const endEl = document.getElementById("split-end");
+      if (startEl) {
+        startEl.max = String(info.pages);
+        if (Number(startEl.value) > info.pages) startEl.value = "1";
+      }
       if (endEl) {
         endEl.max = String(info.pages);
-        if (!endEl.value || Number(endEl.value) === 1) {
+        if (!endEl.value || Number(endEl.value) === 1 || Number(endEl.value) > info.pages) {
           endEl.value = String(info.pages);
         }
       }
@@ -612,9 +624,16 @@ async function inspectPathForInput(inputId, pathStr) {
 }
 
 // ==================== 拖放文件接收 ====================
-function handle_dropped_paths(paths) {
+function hide_drop_overlay() {
+  dragDepth = 0;
   const overlay = document.getElementById("drop-overlay");
   if (overlay) overlay.classList.remove("visible");
+}
+
+window.hide_drop_overlay = hide_drop_overlay;
+
+function handle_dropped_paths(paths) {
+  hide_drop_overlay();
   if (!Array.isArray(paths) || paths.length === 0) return;
   const first = String(paths[0] || "").trim();
   if (!first) return;
@@ -792,6 +811,7 @@ async function selectWordFileForSplit(id) {
     if (!p || typeof p !== "string") return;
 
     document.getElementById(id).value = p;
+    inspectPathForInput(id, p);
     await analyzeWordOutlinePath(p);
   } catch (err) {
     console.error(err);
@@ -800,7 +820,7 @@ async function selectWordFileForSplit(id) {
 }
 
 // ==================== 输出路径推断 ====================
-function resolveOutputPath(type, res) {
+function resolveExplicitOutputPath(res) {
   if (res && res.data) {
     if (typeof res.data === "string" && res.data.trim()) return res.data.trim();
     if (typeof res.data === "object") {
@@ -808,6 +828,12 @@ function resolveOutputPath(type, res) {
       if (res.data.output_dir) return String(res.data.output_dir);
     }
   }
+  return "";
+}
+
+function resolveOpenPath(type, res) {
+  const explicit = resolveExplicitOutputPath(res);
+  if (explicit) return explicit;
   const fallbackField = (REQUIRED_PATH_FIELDS[type] || [])[0];
   if (fallbackField) {
     const val = document.getElementById(fallbackField)?.value?.trim();
@@ -818,8 +844,8 @@ function resolveOutputPath(type, res) {
 
 // ==================== 核心任务分发器 ====================
 async function execTask(type, btnElement) {
-  if (runningTasks.has(type)) {
-    showToast("该工具正在执行中，请等待当前任务完成", "warning");
+  if (runningTasks.size > 0) {
+    showToast("当前已有任务正在运行，请等待完成或先点击「停止任务」", "warning");
     return;
   }
 
@@ -956,7 +982,8 @@ async function execTask(type, btnElement) {
     }
 
     const elapsedSec = ((Date.now() - taskStartedAt) / 1000).toFixed(1);
-    const outPath = resolveOutputPath(type, res);
+    const openPath = resolveOpenPath(type, res);
+    const relayPath = resolveExplicitOutputPath(res);
 
     if (res && res.status === "success") {
       sessionCompletedCount += 1;
@@ -964,32 +991,34 @@ async function execTask(type, btnElement) {
       if (statEl) statEl.textContent = String(sessionCompletedCount);
       const summary = res.msg || "任务执行成功";
       update_terminal(`[√] ${taskLabel} 完成 (${elapsedSec}s): ${summary}`, "success");
-      showResultBanner("success", `${taskLabel}：${summary}（耗时 ${elapsedSec}s）`, outPath);
+      showResultBanner("success", `${taskLabel}：${summary}（耗时 ${elapsedSec}s）`, openPath, relayPath);
     } else if (res && res.status === "partial") {
       sessionCompletedCount += 1;
       const statEl = document.getElementById("stat-completed");
       if (statEl) statEl.textContent = String(sessionCompletedCount);
       const summary = res.msg || "部分文件已处理";
       update_terminal(`[部分完成] ${taskLabel} (${elapsedSec}s): ${summary}`, "warning");
-      showResultBanner("partial", `${taskLabel}：${summary}（耗时 ${elapsedSec}s）`, outPath);
+      showResultBanner("partial", `${taskLabel}：${summary}（耗时 ${elapsedSec}s）`, openPath, relayPath);
     } else if (res && res.status === "cancelled") {
       const summary = res.msg || "任务已中止";
       update_terminal(`[!] ${taskLabel} 已中止 (${elapsedSec}s): ${summary}`, "warning");
-      showResultBanner("cancelled", `${taskLabel}：${summary}`, outPath);
+      showResultBanner("cancelled", `${taskLabel}：${summary}`, openPath, "");
     } else {
       const msg = res?.msg || "未知错误";
       update_terminal(`[!] 引擎返回失败: ${msg}`, "error");
-      showResultBanner("error", `${taskLabel}失败：${msg}`, "");
+      showResultBanner("error", `${taskLabel}失败：${msg}`, "", "");
     }
   } catch (e) {
     const errorMsg = e && e.message ? e.message : String(e);
     update_terminal(`[致命异常] ${errorMsg}`, "error");
-    showResultBanner("error", `${taskLabel}异常：${errorMsg}`, "");
+    showResultBanner("error", `${taskLabel}异常：${errorMsg}`, "", "");
     console.error(e);
   } finally {
     clearInterval(uiHeartbeatTimer);
-    update_progress(0, 0, "");
     runningTasks.delete(type);
+    if (runningTasks.size === 0) {
+      update_progress(0, 0, "");
+    }
     updateGlobalRunningState();
 
     if (btnElement) {
@@ -1023,25 +1052,34 @@ document.addEventListener("DOMContentLoaded", () => {
   syncP2WModeUI();
   syncPdfReplaceUI();
 
-  // 拖拽视觉遮罩联动
-  let dragDepth = 0;
+  // 拖拽视觉遮罩联动（仅在拖入文件时显示，多通道兜底避免卡死）
   const dropOverlay = document.getElementById("drop-overlay");
-  window.addEventListener("dragenter", (e) => {
+  const isFileDrag = (e) => {
+    const types = e.dataTransfer && e.dataTransfer.types;
+    if (!types) return false;
+    return Array.from(types).includes("Files");
+  };
+  document.addEventListener("dragenter", (e) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
     dragDepth += 1;
     if (dropOverlay) dropOverlay.classList.add("visible");
-  });
-  window.addEventListener("dragover", (e) => {
+  }, true);
+  document.addEventListener("dragover", (e) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
-  });
-  window.addEventListener("dragleave", () => {
+  }, true);
+  document.addEventListener("dragleave", () => {
     dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0 && dropOverlay) dropOverlay.classList.remove("visible");
-  });
-  window.addEventListener("drop", (e) => {
+    if (dragDepth === 0) hide_drop_overlay();
+  }, true);
+  document.addEventListener("drop", (e) => {
     e.preventDefault();
-    dragDepth = 0;
-    if (dropOverlay) dropOverlay.classList.remove("visible");
+    hide_drop_overlay();
+  }, true);
+  window.addEventListener("blur", hide_drop_overlay);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide_drop_overlay();
   });
 
   const searchInput = document.getElementById("tool-search");
