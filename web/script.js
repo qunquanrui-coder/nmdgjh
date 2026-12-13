@@ -6,7 +6,14 @@ let cachedLogDir = "";
 let sessionCompletedCount = 0;
 let currentViewId = "dashboard";
 let dragDepth = 0;
+let stopBtnResetTimer = null;
 const runningTasks = new Set();
+const inspectTokens = {};
+let outlineRequestToken = 0;
+
+const VALID_OCR_ENGINES = new Set(["rapidocr", "tesseract"]);
+const VALID_OCR_ENHANCE = new Set(["auto", "blur", "fast"]);
+const VALID_OCR_DPIS = new Set(["150", "220", "300"]);
 
 const PRIMARY_INPUT_BY_VIEW = {
   p2w: "p2w-path",
@@ -47,6 +54,10 @@ const PERSISTED_FIELD_IDS = [
   "diff-strict",
   "pdfreplace-recursive",
   "pdfreplace-source-folder-mode",
+  "ocr-engine",
+  "ocr-enhance",
+  "ocr-dpi",
+  "ocr-skip-text",
 ];
 
 const TASK_LABELS = {
@@ -86,7 +97,7 @@ const REQUIRED_PATH_FIELDS = {
 };
 
 const VIEW_META = {
-  dashboard: ["运行概览", "百宝箱引擎状态、快捷入口与运行诊断", ["全离线处理", "原文件防覆盖保护"]],
+  dashboard: ["运行概览", "本地文档处理工作台 · 全离线零上传 · 原文件防覆盖保护", ["全离线处理", "原文件防覆盖"]],
   rmblank: ["空白页智能清理", "自动识别并安全清理 Word / PDF 空白页面", ["Word / PDF", "自动独立备份"]],
   pdfclean: ["扫描件去黑边", "基于 OpenCV 轮廓分析智能识别并遮盖扫描仪黑边", ["PDF 扫描件", "边界不确定自动保底"]],
   pdfreplace: ["PDF 精准换页", "指定页码或按文件名映射替换，自动保留目录与内链", ["支持批量", "保留书签与链接"]],
@@ -96,12 +107,18 @@ const VIEW_META = {
   wmerge: ["Word 批量合并", "按自然数字顺序批量合并多个 Word 文档", ["自然排序", "禁用宏安全模式"]],
   unlock: ["PDF 权限解密", "子进程隔离执行，安全解除打印、复制及编辑限制", ["支持批量", "独立进程隔离"]],
   comp: ["文档极限瘦身", "按单图清晰度智能分级压缩，高清多压、低清保护", ["PDF / Word", "智能分级 + 防膨胀"]],
-  ocr: ["PDF OCR 增强", "离线中英文强制 OCR，生成透明可搜索文本层", ["Tesseract 本地", "自动跳过已识别"]],
+  ocr: ["PDF OCR 增强", "离线高精度中英文 OCR，支持模糊扫描件图像增强，无损嵌入透明可搜索文本层", ["RapidOCR AI 引擎", "模糊增强", "原版面无损"]],
   i2p: ["图像转 PDF", "按自然数字顺序合并图片生成高保真 PDF", ["支持 7 种格式", "透明 PNG 补白"]],
   w2p: ["Office 转 PDF", "调用本地 Office 原生引擎批量导出 Word / Excel", ["Word / Excel", "支持 PDF/A"]],
   p2i: ["PDF 转图片", "遵循裁剪框与旋转角度精准渲染为高清 JPG", ["真实 DPI 写入", "独立目录输出"]],
   inv: ["发票自动提取", "解析电子发票与 OCR 扫描件并去重汇总为 Excel", ["支持红字负发票", "自动去重"]],
   diff: ["文档差异比对", "深度比对 Word 段落表格或 Excel 数值与公式差异", ["Word / Excel", "公式纯文本安全输出"]],
+};
+
+const OCR_ENHANCE_HINTS = {
+  auto: "自动检测清晰度，模糊页智能二次修复择优",
+  blur: "强制超分 + 双边去噪 + CLAHE 对比度拉伸，专攻极模糊/发灰件",
+  fast: "单通道直出识别，适合清晰扫描件追求最快速度",
 };
 
 // ==================== pywebview API 桥接 ====================
@@ -187,7 +204,7 @@ function classifyLogLine(msg) {
   if (text.includes("⚠️") || text.includes("[!]") || text.includes("[部分完成]")) {
     return "log-warn";
   }
-  if (text.includes("⏳") || text.includes("[心跳]")) {
+  if (text.includes("⏳") || text.includes("[心跳]") || text.includes("▶")) {
     return "log-heartbeat";
   }
   return "";
@@ -291,6 +308,10 @@ window.update_progress = update_progress;
 
 async function cancelActiveTask() {
   const btn = document.getElementById("stop-task-btn");
+  if (stopBtnResetTimer) {
+    clearTimeout(stopBtnResetTimer);
+    stopBtnResetTimer = null;
+  }
   if (btn) {
     btn.disabled = true;
     btn.textContent = "正在停止...";
@@ -302,7 +323,8 @@ async function cancelActiveTask() {
     console.error(err);
     showToast("发送停止指令失败", "error");
   } finally {
-    setTimeout(() => {
+    stopBtnResetTimer = setTimeout(() => {
+      stopBtnResetTimer = null;
       if (btn) {
         btn.disabled = false;
         btn.textContent = "停止任务";
@@ -456,8 +478,13 @@ function updateGlobalRunningState() {
 function applyTheme(theme) {
   const isLight = theme === "light";
   document.body.classList.toggle("theme-light", isLight);
-  const btn = document.getElementById("theme-toggle-btn");
-  if (btn) btn.textContent = isLight ? "深色模式" : "浅色模式";
+  const label = document.getElementById("theme-toggle-label");
+  if (label) {
+    label.textContent = isLight ? "深色模式" : "浅色模式";
+  } else {
+    const btn = document.getElementById("theme-toggle-btn");
+    if (btn) btn.textContent = isLight ? "深色模式" : "浅色模式";
+  }
   try {
     localStorage.setItem("qq_toolbox_theme", isLight ? "light" : "dark");
   } catch (_) {}
@@ -471,16 +498,110 @@ function toggleTheme() {
 function filterSidebarTools(query) {
   const q = String(query || "").trim().toLowerCase();
   const items = document.querySelectorAll("#nav-menu .nav-item");
+  let visibleCount = 0;
+
   items.forEach((item) => {
     if (!q) {
       item.classList.remove("hidden-by-search");
+      visibleCount += 1;
       return;
     }
     const label = (item.querySelector(".nav-label")?.textContent || "").toLowerCase();
     const keywords = (item.getAttribute("data-keywords") || "").toLowerCase();
     const matched = label.includes(q) || keywords.includes(q);
     item.classList.toggle("hidden-by-search", !matched);
+    if (matched) visibleCount += 1;
   });
+
+  // 搜索时隐藏无可见工具的分组标题
+  document.querySelectorAll("#nav-menu .nav-group").forEach((groupEl) => {
+    if (!q) {
+      groupEl.classList.remove("hidden-by-search");
+      return;
+    }
+    const groupKey = groupEl.getAttribute("data-group");
+    const hasVisible = Boolean(
+      document.querySelector(`#nav-menu .nav-item[data-group="${groupKey}"]:not(.hidden-by-search)`)
+    );
+    groupEl.classList.toggle("hidden-by-search", !hasVisible);
+  });
+
+  const emptyHint = document.getElementById("nav-empty-hint");
+  if (emptyHint) {
+    emptyHint.classList.toggle("visible", Boolean(q) && visibleCount === 0);
+  }
+}
+
+// ==================== OCR 面板交互联动 ====================
+function syncOcrUI() {
+  const engineEl = document.getElementById("ocr-engine");
+  const enhanceEl = document.getElementById("ocr-enhance");
+  const dpiEl = document.getElementById("ocr-dpi");
+
+  let engine = String(engineEl?.value || "rapidocr").trim().toLowerCase();
+  if (!VALID_OCR_ENGINES.has(engine)) {
+    engine = "rapidocr";
+    if (engineEl) engineEl.value = engine;
+  }
+
+  let enhance = String(enhanceEl?.value || "auto").trim().toLowerCase();
+  if (!VALID_OCR_ENHANCE.has(enhance)) {
+    enhance = "auto";
+    if (enhanceEl) enhanceEl.value = enhance;
+  }
+
+  let dpi = String(dpiEl?.value || "220").trim();
+  if (!VALID_OCR_DPIS.has(dpi)) {
+    dpi = "220";
+    if (dpiEl) dpiEl.value = dpi;
+  }
+
+  document.querySelectorAll(".engine-card[data-ocr-engine]").forEach((card) => {
+    card.classList.toggle("active", card.getAttribute("data-ocr-engine") === engine);
+  });
+  document.querySelectorAll(".segment-btn[data-ocr-enhance]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-ocr-enhance") === enhance);
+  });
+  document.querySelectorAll(".segment-btn[data-ocr-dpi]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-ocr-dpi") === dpi);
+  });
+
+  const rapidOpts = document.getElementById("ocr-rapid-options");
+  const tessNote = document.getElementById("ocr-tesseract-note");
+  const isTesseract = engine === "tesseract";
+  if (rapidOpts) rapidOpts.classList.toggle("muted-for-tesseract", isTesseract);
+  if (tessNote) tessNote.classList.toggle("visible", isTesseract);
+
+  const hintEl = document.getElementById("ocr-enhance-hint");
+  if (hintEl) {
+    hintEl.textContent = OCR_ENHANCE_HINTS[enhance] || OCR_ENHANCE_HINTS.auto;
+  }
+
+  const submitBtn = document.getElementById("ocr-submit-btn");
+  if (submitBtn && !runningTasks.has("ocr")) {
+    submitBtn.textContent = isTesseract ? "使用 Tesseract 生成双层 PDF" : "开始高精度 OCR 识别";
+  }
+}
+
+function selectOcrEngine(engine) {
+  const el = document.getElementById("ocr-engine");
+  if (el) el.value = engine;
+  syncOcrUI();
+  savePreferences();
+}
+
+function selectOcrEnhance(mode) {
+  const el = document.getElementById("ocr-enhance");
+  if (el) el.value = mode;
+  syncOcrUI();
+  savePreferences();
+}
+
+function selectOcrDpi(dpi) {
+  const el = document.getElementById("ocr-dpi");
+  if (el) el.value = String(dpi);
+  syncOcrUI();
+  savePreferences();
 }
 
 // ==================== 视图切换 & 表单联动 ====================
@@ -492,11 +613,14 @@ function switchView(viewId, element) {
   const targetView = document.getElementById("view-" + viewId);
   if (targetView) {
     targetView.classList.add("active");
-    if (element) {
-      element.classList.add("active");
-    } else {
-      const navItem = document.querySelector(`.nav-item[data-view="${viewId}"]`);
-      if (navItem) navItem.classList.add("active");
+    const navItem = element || document.querySelector(`.nav-item[data-view="${viewId}"]`);
+    if (navItem) {
+      if (navItem.classList.contains("hidden-by-search")) {
+        const searchInput = document.getElementById("tool-search");
+        if (searchInput) searchInput.value = "";
+        filterSidebarTools("");
+      }
+      navItem.classList.add("active");
     }
   }
 
@@ -508,7 +632,13 @@ function switchView(viewId, element) {
     if (titleEl) titleEl.textContent = meta[0];
     if (subtitleEl) subtitleEl.textContent = meta[1];
     if (tagsEl && Array.isArray(meta[2])) {
-      tagsEl.innerHTML = meta[2].map((t) => `<span class="tag-chip">${t}</span>`).join("");
+      tagsEl.textContent = "";
+      meta[2].forEach((tagText, idx) => {
+        const chip = document.createElement("span");
+        chip.className = idx === 0 ? "tag-chip accent-chip" : "tag-chip";
+        chip.textContent = tagText;
+        tagsEl.appendChild(chip);
+      });
     }
   }
 }
@@ -576,6 +706,7 @@ function togglePasswordVisibility(inputId, btnEl) {
 }
 
 function clearField(id) {
+  inspectTokens[id] = (inspectTokens[id] || 0) + 1;
   const el = document.getElementById(id);
   if (el) el.value = "";
   const metaEl = document.getElementById(`meta-${id}`);
@@ -583,10 +714,31 @@ function clearField(id) {
     metaEl.textContent = "";
     metaEl.classList.remove("visible", "warn");
   }
+  if (id === "split-path") {
+    const startEl = document.getElementById("split-start");
+    const endEl = document.getElementById("split-end");
+    if (startEl) startEl.removeAttribute("max");
+    if (endEl) endEl.removeAttribute("max");
+  }
+  if (id === "wsplit-path") {
+    outlineRequestToken += 1;
+    wsplit_recommended = null;
+    const statusLbl = document.getElementById("wsplit-status");
+    const levelCb = document.getElementById("wsplit-level");
+    if (statusLbl) {
+      statusLbl.textContent = "待分析";
+      statusLbl.style.color = "";
+    }
+    if (levelCb) {
+      levelCb.innerHTML = "<option value=''>请先选择文档分析大纲</option>";
+    }
+  }
 }
 
 // ==================== 文件元数据秒览 ====================
 async function inspectPathForInput(inputId, pathStr) {
+  const token = (inspectTokens[inputId] || 0) + 1;
+  inspectTokens[inputId] = token;
   const metaEl = document.getElementById(`meta-${inputId}`);
   if (!metaEl) return;
   if (!pathStr || !window.pywebview || !window.pywebview.api) {
@@ -595,6 +747,10 @@ async function inspectPathForInput(inputId, pathStr) {
   }
   try {
     const res = await invoke("inspect_path", pathStr);
+    if (inspectTokens[inputId] !== token) return;
+    const curVal = document.getElementById(inputId)?.value;
+    if (curVal !== pathStr) return;
+
     const info = res && res.data ? res.data : null;
     if (!info || !info.summary) {
       metaEl.classList.remove("visible", "warn");
@@ -604,22 +760,29 @@ async function inspectPathForInput(inputId, pathStr) {
     metaEl.classList.add("visible");
     metaEl.classList.toggle("warn", Boolean(info.needs_pass || info.encrypted));
 
-    if (inputId === "split-path" && info.pages) {
+    if (inputId === "split-path") {
       const startEl = document.getElementById("split-start");
       const endEl = document.getElementById("split-end");
-      if (startEl) {
-        startEl.max = String(info.pages);
-        if (Number(startEl.value) > info.pages) startEl.value = "1";
-      }
-      if (endEl) {
-        endEl.max = String(info.pages);
-        if (!endEl.value || Number(endEl.value) === 1 || Number(endEl.value) > info.pages) {
-          endEl.value = String(info.pages);
+      if (info.pages) {
+        if (startEl) {
+          startEl.max = String(info.pages);
+          if (Number(startEl.value) > info.pages) startEl.value = "1";
         }
+        if (endEl) {
+          endEl.max = String(info.pages);
+          if (!endEl.value || Number(endEl.value) === 1 || Number(endEl.value) > info.pages) {
+            endEl.value = String(info.pages);
+          }
+        }
+      } else {
+        if (startEl) startEl.removeAttribute("max");
+        if (endEl) endEl.removeAttribute("max");
       }
     }
   } catch (err) {
-    metaEl.classList.remove("visible", "warn");
+    if (inspectTokens[inputId] === token) {
+      metaEl.classList.remove("visible", "warn");
+    }
   }
 }
 
@@ -635,28 +798,54 @@ window.hide_drop_overlay = hide_drop_overlay;
 function handle_dropped_paths(paths) {
   hide_drop_overlay();
   if (!Array.isArray(paths) || paths.length === 0) return;
-  const first = String(paths[0] || "").trim();
-  if (!first) return;
+  const cleaned = paths.map((p) => String(p || "").trim()).filter(Boolean);
+  if (cleaned.length === 0) return;
+  const first = cleaned[0];
+  const imgExtRe = /\.(jpg|jpeg|png|bmp|webp|tif|tiff)$/i;
 
   // 若当前在概览页，按扩展名自动跳转至最常用的对应工具
   let targetView = currentViewId;
   if (targetView === "dashboard") {
     const lower = first.toLowerCase();
     if (lower.endsWith(".pdf")) targetView = "comp";
-    else if (lower.endsWith(".docx") || lower.endsWith(".doc")) targetView = "w2p";
-    else if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) targetView = "w2p";
+    else if (lower.endsWith(".docx") || lower.endsWith(".doc") || lower.endsWith(".xlsx") || lower.endsWith(".xls")) targetView = "w2p";
+    else if (imgExtRe.test(lower)) targetView = "pdfreplace";
     else targetView = "comp";
     const navItem = document.querySelector(`.nav-item[data-view="${targetView}"]`);
     switchView(targetView, navItem);
   }
 
+  // 支持同时拖入两个文件到 diff 或 pdfreplace
+  if (cleaned.length >= 2 && (targetView === "diff" || targetView === "pdfreplace")) {
+    const id1 = targetView === "diff" ? "diff-f1" : "pdfreplace-target";
+    const id2 = targetView === "diff" ? "diff-f2" : "pdfreplace-source";
+    const el1 = document.getElementById(id1);
+    const el2 = document.getElementById(id2);
+    if (el1) {
+      el1.value = cleaned[0];
+      inspectPathForInput(id1, cleaned[0]);
+    }
+    if (el2) {
+      el2.value = cleaned[1];
+      inspectPathForInput(id2, cleaned[1]);
+    }
+    showToast(`已拖入 2 项文件`, "info");
+    return;
+  }
+
   const inputId = PRIMARY_INPUT_BY_VIEW[targetView];
   if (!inputId) return;
 
-  // 若是 diff 页面且主路径已填、第二个路径空着，自动填进修改后文件
+  // 双路径工具智能填槽：diff 自动填修改后文件；pdfreplace 已有目标或拖入图片时自动填替换来源
   let resolvedId = inputId;
   if (targetView === "diff" && document.getElementById("diff-f1")?.value.trim() && !document.getElementById("diff-f2")?.value.trim()) {
     resolvedId = "diff-f2";
+  } else if (targetView === "pdfreplace") {
+    const hasTarget = Boolean(document.getElementById("pdfreplace-target")?.value.trim());
+    const hasSource = Boolean(document.getElementById("pdfreplace-source")?.value.trim());
+    if ((hasTarget && !hasSource) || imgExtRe.test(first)) {
+      resolvedId = "pdfreplace-source";
+    }
   }
 
   const el = document.getElementById(resolvedId);
@@ -695,8 +884,23 @@ function loadPreferences() {
       if (!(id in data)) return;
       const el = document.getElementById(id);
       if (!el) return;
-      if (el.type === "checkbox") el.checked = Boolean(data[id]);
-      else if (data[id] !== undefined && data[id] !== null) el.value = String(data[id]);
+      if (el.type === "checkbox") {
+        el.checked = Boolean(data[id]);
+      } else if (data[id] !== undefined && data[id] !== null) {
+        const strVal = String(data[id]);
+        if (el.tagName === "SELECT") {
+          const allowed = Array.from(el.options).some((opt) => opt.value === strVal);
+          if (allowed) el.value = strVal;
+        } else if (id === "ocr-engine") {
+          el.value = VALID_OCR_ENGINES.has(strVal.toLowerCase()) ? strVal.toLowerCase() : "rapidocr";
+        } else if (id === "ocr-enhance") {
+          el.value = VALID_OCR_ENHANCE.has(strVal.toLowerCase()) ? strVal.toLowerCase() : "auto";
+        } else if (id === "ocr-dpi") {
+          el.value = VALID_OCR_DPIS.has(strVal) ? strVal : "220";
+        } else {
+          el.value = strVal;
+        }
+      }
     });
   } catch (_) {}
 }
@@ -738,8 +942,10 @@ async function selectFolder(id) {
 
 // ==================== Word 拆分大纲分析 ====================
 async function analyzeWordOutlinePath(p) {
+  const token = ++outlineRequestToken;
   try {
     let linkage = await invoke("handle_file_selection", p);
+    if (token !== outlineRequestToken) return;
     if (linkage && linkage.data) {
       linkage = linkage.data;
     }
@@ -759,6 +965,7 @@ async function analyzeWordOutlinePath(p) {
     }
 
     let rawRes = await invoke("get_word_outline", p);
+    if (token !== outlineRequestToken) return;
     const scanRes = rawRes && rawRes.data && rawRes.data.options ? rawRes.data : rawRes;
     const isOk = (rawRes?.status === "success") && (scanRes?.status !== "error");
 
@@ -926,13 +1133,14 @@ async function execTask(type, btnElement) {
         document.getElementById("wmerge-name").value
       );
     } else if (type === "unlock") {
+      const unlockMode = parseInt(document.getElementById("unlock-mode").value, 10);
       res = await invoke(
         "run_unlock",
         document.getElementById("unlock-path").value,
         document.getElementById("unlock-pwd").value,
         document.getElementById("unlock-empty").checked,
         document.getElementById("unlock-suffix").checked,
-        parseInt(document.getElementById("unlock-mode").value, 10),
+        Number.isFinite(unlockMode) ? unlockMode : 0,
         document.getElementById("unlock-retry").checked
       );
     } else if (type === "comp") {
@@ -944,7 +1152,15 @@ async function execTask(type, btnElement) {
         document.getElementById("comp-smart")?.checked ?? true
       );
     } else if (type === "ocr") {
-      res = await invoke("run_ocr", document.getElementById("ocr-path").value);
+      const ocrDpi = parseInt(document.getElementById("ocr-dpi")?.value || "220", 10);
+      res = await invoke(
+        "run_ocr",
+        document.getElementById("ocr-path").value,
+        document.getElementById("ocr-engine")?.value || "rapidocr",
+        document.getElementById("ocr-enhance")?.value || "auto",
+        Number.isFinite(ocrDpi) ? ocrDpi : 220,
+        Boolean(document.getElementById("ocr-skip-text")?.checked)
+      );
     } else if (type === "i2p") {
       res = await invoke("run_img2pdf", document.getElementById("i2p-path").value, true, true);
     } else if (type === "w2p") {
@@ -1018,6 +1234,15 @@ async function execTask(type, btnElement) {
     runningTasks.delete(type);
     if (runningTasks.size === 0) {
       update_progress(0, 0, "");
+      if (stopBtnResetTimer) {
+        clearTimeout(stopBtnResetTimer);
+        stopBtnResetTimer = null;
+      }
+      const stopBtn = document.getElementById("stop-task-btn");
+      if (stopBtn) {
+        stopBtn.disabled = false;
+        stopBtn.textContent = "停止任务";
+      }
     }
     updateGlobalRunningState();
 
@@ -1025,6 +1250,9 @@ async function execTask(type, btnElement) {
       btnElement.disabled = false;
       btnElement.textContent = originalText;
       btnElement.style.cursor = "pointer";
+    }
+    if (type === "ocr") {
+      syncOcrUI();
     }
   }
 }
@@ -1051,6 +1279,7 @@ document.addEventListener("DOMContentLoaded", () => {
   toggleSplitInputs();
   syncP2WModeUI();
   syncPdfReplaceUI();
+  syncOcrUI();
 
   // 拖拽视觉遮罩联动（仅在拖入文件时显示，多通道兜底避免卡死）
   const dropOverlay = document.getElementById("drop-overlay");
@@ -1079,13 +1308,21 @@ document.addEventListener("DOMContentLoaded", () => {
   }, true);
   window.addEventListener("blur", hide_drop_overlay);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") hide_drop_overlay();
+    if (e.key === "Escape") {
+      hide_drop_overlay();
+      const si = document.getElementById("tool-search");
+      if (si && si.value) {
+        si.value = "";
+        filterSidebarTools("");
+      }
+    }
   });
 
   const searchInput = document.getElementById("tool-search");
   if (searchInput) {
     searchInput.addEventListener("input", (e) => filterSidebarTools(e.target.value));
     searchInput.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         searchInput.value = "";
         filterSidebarTools("");

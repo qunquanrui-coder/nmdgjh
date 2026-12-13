@@ -192,7 +192,10 @@ def run_word_merge(folder, out_name):
                 pass
         try:
             if word:
-                word.Quit()
+                try:
+                    word.Quit(0)
+                except Exception:
+                    pass
         finally:
             if com_initialized:
                 pythoncom.CoUninitialize()

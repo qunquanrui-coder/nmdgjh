@@ -118,9 +118,16 @@ def run_pdf_cleaner(path_str: str):
                         r_left = fitz.Rect(rx0, pdf_min_y, pdf_min_x, pdf_max_y)
                         r_right = fitz.Rect(pdf_max_x, pdf_min_y, rx1, pdf_max_y)
 
+                        try:
+                            page.wrap_contents()
+                        except Exception:
+                            pass
+                        derot = page.derotation_matrix
                         for r in [r_top, r_bottom, r_left, r_right]:
                             if r.width > 0 and r.height > 0:
-                                page.draw_rect(r, color=None, fill=(1, 1, 1))
+                                draw_r = (r * derot).normalize()
+                                if draw_r.width > 0 and draw_r.height > 0:
+                                    page.draw_rect(draw_r, color=None, fill=(1, 1, 1))
                     else:
                         # A surrounding border can hide all interior contours.
                         # Never obscure a page when content bounds are uncertain.

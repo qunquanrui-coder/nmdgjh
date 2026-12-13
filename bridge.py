@@ -54,11 +54,40 @@ def is_cancelled() -> bool:
     return _cancel_event.is_set()
 
 
+def _terminate_proc(proc: Any) -> None:
+    if proc is None:
+        return
+    try:
+        if hasattr(proc, "poll"):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        elif hasattr(proc, "is_alive"):
+            if proc.is_alive():
+                proc.terminate()
+        elif callable(proc):
+            proc()
+    except Exception:
+        pass
+
+
 def register_process(proc: Any) -> None:
     if proc is None:
         return
+    should_terminate = False
     with _proc_lock:
-        _active_processes.add(proc)
+        if _cancel_event.is_set():
+            should_terminate = True
+        else:
+            _active_processes.add(proc)
+    if should_terminate:
+        _terminate_proc(proc)
 
 
 def unregister_process(proc: Any) -> None:
@@ -73,15 +102,7 @@ def terminate_active_processes() -> None:
         procs = list(_active_processes)
         _active_processes.clear()
     for proc in procs:
-        try:
-            if hasattr(proc, "poll"):
-                if proc.poll() is None:
-                    proc.terminate()
-            elif hasattr(proc, "is_alive"):
-                if proc.is_alive():
-                    proc.terminate()
-        except Exception:
-            pass
+        _terminate_proc(proc)
 
 
 def call_frontend(function_name: str, *args: Any):

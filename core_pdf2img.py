@@ -4,29 +4,32 @@ from pathlib import Path
 from PIL import Image
 from safe_output import new_output_directory
 
-def _render_single_pdf_to_imgs(pdf_p: Path, long_edge: int, image_quality: int):
-    with fitz.open(pdf_p) as doc:
-        if getattr(doc, "needs_pass", False):
-            return {"status": "error", "msg": "PDF 已加密，请先解密后再转图片。"}
-        total = len(doc)
-        if total == 0:
-            return {"status": "error", "msg": "PDF 没有可转换的页面。"}
-        out_dir = new_output_directory(pdf_p.parent / f"{pdf_p.stem}_images")
-        for index, page in enumerate(doc, 1):
-            if bridge.is_cancelled():
-                return {"status": "cancelled", "msg": f"任务已中止（已渲染 {index - 1}/{total} 页）", "data": {"output_path": str(out_dir)}}
-            width_pt, height_pt = max(page.rect.width, 1e-6), max(page.rect.height, 1e-6)
-            scale = long_edge / max(width_pt, height_pt)
-            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-            dpi_x = max(1, round(pix.width * 72 / width_pt))
-            dpi_y = max(1, round(pix.height * 72 / height_pt))
-            with Image.frombytes("RGB", (pix.width, pix.height), pix.samples) as image:
-                image.save(out_dir / f"{index:04d}.jpg", "JPEG", quality=image_quality, dpi=(dpi_x, dpi_y))
-            if index % 5 == 0 or index == total:
-                bridge.update_progress(index, total, f"渲染 {pdf_p.name}: {index}/{total} 页")
-            if index % 10 == 0:
-                bridge.update_terminal(f"[*] 渲染第 {index}/{total} 页...")
-    return {"status": "success", "msg": f"保存至: {out_dir.name}", "data": {"output_path": str(out_dir)}}
+def _render_single_pdf_to_imgs(pdf_p: Path, long_edge: int, image_quality: int, report_page_progress: bool = True):
+    try:
+        with fitz.open(pdf_p) as doc:
+            if getattr(doc, "needs_pass", False):
+                return {"status": "error", "msg": "PDF 已加密，请先解密后再转图片。"}
+            total = len(doc)
+            if total == 0:
+                return {"status": "error", "msg": "PDF 没有可转换的页面。"}
+            out_dir = new_output_directory(pdf_p.parent / f"{pdf_p.stem}_images")
+            for index, page in enumerate(doc, 1):
+                if bridge.is_cancelled():
+                    return {"status": "cancelled", "msg": f"任务已中止（已渲染 {index - 1}/{total} 页）", "data": {"output_path": str(out_dir)}}
+                width_pt, height_pt = max(page.rect.width, 1e-6), max(page.rect.height, 1e-6)
+                scale = long_edge / max(width_pt, height_pt)
+                pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                dpi_x = max(1, round(pix.width * 72 / width_pt))
+                dpi_y = max(1, round(pix.height * 72 / height_pt))
+                with Image.frombytes("RGB", (pix.width, pix.height), pix.samples) as image:
+                    image.save(out_dir / f"{index:04d}.jpg", "JPEG", quality=image_quality, dpi=(dpi_x, dpi_y))
+                if report_page_progress and (index % 5 == 0 or index == total):
+                    bridge.update_progress(index, total, f"渲染 {pdf_p.name}: {index}/{total} 页")
+                if index % 10 == 0:
+                    bridge.update_terminal(f"[*] 渲染第 {index}/{total} 页...")
+        return {"status": "success", "msg": f"保存至: {out_dir.name}", "data": {"output_path": str(out_dir)}}
+    except Exception as exc:
+        return {"status": "error", "msg": str(exc)}
 
 
 @bridge.expose
@@ -57,14 +60,16 @@ def run_pdf2img(path, longedge, quality):
             for idx, item in enumerate(pdfs, 1):
                 if bridge.is_cancelled():
                     return {"status": "cancelled", "msg": f"任务已中止（已完成 {succeeded}/{len(pdfs)} 个）", "data": {"output_path": str(pdf_p)}}
+                bridge.update_progress(idx - 1, len(pdfs), f"批量转图片 ({idx}/{len(pdfs)}): {item.name}")
                 bridge.update_terminal(f"[*] 批量转图片 ({idx}/{len(pdfs)}): {item.name}")
-                res = _render_single_pdf_to_imgs(item, long_edge, image_quality)
+                res = _render_single_pdf_to_imgs(item, long_edge, image_quality, report_page_progress=False)
                 if res.get("status") == "success":
                     succeeded += 1
                 elif res.get("status") == "cancelled":
                     return {"status": "cancelled", "msg": f"任务已中止（已完成 {succeeded}/{len(pdfs)} 个）", "data": {"output_path": str(pdf_p)}}
                 else:
                     failed.append(f"{item.name}: {res.get('msg', '失败')}")
+                bridge.update_progress(idx, len(pdfs), f"批量转图片已完成 {idx}/{len(pdfs)}")
             if succeeded == 0:
                 return {"status": "error", "msg": f"全部转换失败：{failed[0] if failed else '未知错误'}"}
             if failed:

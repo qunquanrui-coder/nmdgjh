@@ -7,8 +7,10 @@ import tempfile
 import pandas as pd
 from pathlib import Path
 from openpyxl import load_workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, Alignment, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.worksheet import Worksheet
 from safe_output import publish_output
 
 try:
@@ -79,6 +81,23 @@ def _read_docx_lines(path: Path, progress=None):
     return lines
 
 
+def _sanitize_excel_text(value):
+    if not isinstance(value, str):
+        return value
+    cleaned = ILLEGAL_CHARACTERS_RE.sub("", value)
+    if len(cleaned) > 32700:
+        cleaned = cleaned[:32680] + "...[已截断]"
+    return cleaned
+
+
+def _format_range(start_idx: int, end_idx: int) -> str:
+    if start_idx >= end_idx:
+        return "-"
+    if start_idx + 1 == end_idx:
+        return str(start_idx + 1)
+    return f"{start_idx + 1}-{end_idx}"
+
+
 def _diff_text(a_lines, b_lines, progress=None):
     a = [x[1] for x in a_lines]
     b = [x[1] for x in b_lines]
@@ -95,8 +114,8 @@ def _diff_text(a_lines, b_lines, progress=None):
             continue
         changes.append({
             "类型": tag,
-            "原段落区间": f"{i1+1}-{i2}",
-            "新段落区间": f"{j1+1}-{j2}",
+            "原段落区间": _format_range(i1, i2),
+            "新段落区间": _format_range(j1, j2),
             "原内容": "\n".join(a[i1:i2]),
             "修改后": "\n".join(b[j1:j2]),
         })
@@ -109,6 +128,10 @@ def _write_styled_report(out: Path, df: pd.DataFrame, is_word: bool):
             df = pd.DataFrame([{"类型":"无差异","原段落区间":"","新段落区间":"","原内容":"","修改后":""}])
         else:
             df = pd.DataFrame([{"Sheet":"","Cell":"","Old":"","New":"无差异"}])
+    else:
+        df = df.copy()
+        for col in df.columns:
+            df[col] = df[col].map(_sanitize_excel_text)
 
     with pd.ExcelWriter(out, engine="openpyxl") as w:
         df.to_excel(w, index=False, sheet_name="差异报告")
@@ -145,14 +168,23 @@ def _stringify_excel_formula(val):
         return None
     if hasattr(val, "text"):
         return str(val.text)
+    if type(val).__name__ == "DataTableFormula":
+        return (
+            f"DataTable(ref={getattr(val, 'ref', None)}, r1={getattr(val, 'r1', None)}, "
+            f"r2={getattr(val, 'r2', None)}, dt2D={getattr(val, 'dt2D', None)}, dtr={getattr(val, 'dtr', None)})"
+        )
     return str(val)
 
 
+def _is_data_worksheet(ws) -> bool:
+    return ws is not None and (isinstance(ws, Worksheet) or (hasattr(ws, "_cells") and hasattr(ws, "max_row")))
+
+
 def _collect_sheet_coords(*sheets):
-    """收集工作表中实际存在数据的单元格坐标，避免空格式行（如 104 万行）导致全表卡死。"""
+    """收集工作表中实际存在数据的单元格坐标，避免空格式行（如 104 万行）导致全表卡死，同时跳过 Chartsheet。"""
     coords = set()
     for ws in sheets:
-        if ws is None:
+        if not _is_data_worksheet(ws):
             continue
         cells_dict = getattr(ws, "_cells", None)
         if isinstance(cells_dict, dict):
@@ -236,23 +268,30 @@ def run_diff(a_path, b_path, strict):
                         sb = wb[s] if s in wb.sheetnames else None
                         fsa = fa[s] if s in fa.sheetnames else None
                         fsb = fb[s] if s in fb.sheetnames else None
+                        if not any(_is_data_worksheet(ws) for ws in (sa, sb, fsa, fsb)):
+                            bridge.update_terminal(f"  └─ 跳过非数据工作表(如图表页): {s}")
+                            continue
+                        sa_cells = sa._cells if (_is_data_worksheet(sa) and isinstance(getattr(sa, "_cells", None), dict)) else {}
+                        sb_cells = sb._cells if (_is_data_worksheet(sb) and isinstance(getattr(sb, "_cells", None), dict)) else {}
+                        fsa_cells = fsa._cells if (_is_data_worksheet(fsa) and isinstance(getattr(fsa, "_cells", None), dict)) else {}
+                        fsb_cells = fsb._cells if (_is_data_worksheet(fsb) and isinstance(getattr(fsb, "_cells", None), dict)) else {}
                         coords = _collect_sheet_coords(sa, sb, fsa, fsb)
                         progress(f"扫描工作表 {s}", sheet_idx, len(sheets))
                         total_cells = len(coords)
                         for cell_idx, (r, c) in enumerate(coords, 1):
                             if cell_idx % 5000 == 0 or cell_idx == total_cells:
                                 bridge.update_terminal(f"  └─ Sheet {s}: 已比对 {cell_idx}/{total_cells} 个有效单元格")
-                            va = sa._cells[(r, c)].value if (sa and (r, c) in sa._cells) else None
-                            vb = sb._cells[(r, c)].value if (sb and (r, c) in sb._cells) else None
-                            if va != vb:
+                            va = sa_cells[(r, c)].value if (r, c) in sa_cells else None
+                            vb = sb_cells[(r, c)].value if (r, c) in sb_cells else None
+                            if (type(va) is bool, va) != (type(vb) is bool, vb):
                                 changes.append({
                                     "Sheet": s,
                                     "Cell": f"{get_column_letter(c)}{r}",
                                     "Old": str(va) if va is not None else "",
                                     "New": str(vb) if vb is not None else "",
                                 })
-                            ca = fsa._cells.get((r, c)) if fsa else None
-                            cb = fsb._cells.get((r, c)) if fsb else None
+                            ca = fsa_cells.get((r, c))
+                            cb = fsb_cells.get((r, c))
                             old_formula = _stringify_excel_formula(ca.value) if ca and ca.data_type == "f" else None
                             new_formula = _stringify_excel_formula(cb.value) if cb and cb.data_type == "f" else None
                             if old_formula != new_formula:

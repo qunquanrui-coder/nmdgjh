@@ -53,9 +53,13 @@ def _stop_heartbeat(stop_event, thread) -> None:
         pass
 
 
+_ALL_OFFICE_EXTS = {".doc", ".docx", ".xls", ".xlsx"}
+
+
 def _collect_input_files(root: Path, recursive: bool, exts: set[str]) -> List[Path]:
     if root.is_file():
-        if root.suffix.lower() in exts and not root.name.startswith("~$"):
+        # 单文件模式允许用户显式选定/拖入任意受支持的 Office 格式，不受文件夹过滤复选框限制
+        if root.suffix.lower() in _ALL_OFFICE_EXTS and not root.name.startswith("~$"):
             return [root]
         return []
 
@@ -162,9 +166,35 @@ def run_word2pdf(
     excel: Optional[Any] = None
     doc: Optional[Any] = None
     wb: Optional[Any] = None
+    saved_word_opts: Dict[str, Any] = {}
+
+    def _ensure_word():
+        nonlocal word, saved_word_opts
+        if word is None:
+            word = win32com.client.DispatchEx("Word.Application")
+            word.Visible = 0
+            word.DisplayAlerts = 0
+            word.AutomationSecurity = 3
+            saved_word_opts = {}
+            for attr, target_val in (("UsePrinterMetrics", True), ("Pagination", True)):
+                try:
+                    saved_word_opts[attr] = getattr(word.Options, attr)
+                    setattr(word.Options, attr, target_val)
+                except Exception:
+                    pass
+        return word
+
+    def _ensure_excel():
+        nonlocal excel
+        if excel is None:
+            excel = win32com.client.DispatchEx("Excel.Application")
+            excel.Visible = 0
+            excel.DisplayAlerts = 0
+            excel.AutomationSecurity = 3
+        return excel
 
     try:
-        root = Path(input_path.strip())
+        root = Path(input_path.strip()).resolve()
         if not root.exists():
             raise FileNotFoundError(f"输入路径不存在: {root}")
 
@@ -186,21 +216,10 @@ def run_word2pdf(
         has_excel = any(p.suffix.lower() in (".xls", ".xlsx") for p in files)
 
         if has_word:
-            word = win32com.client.DispatchEx("Word.Application")
-            word.Visible = 0
-            word.DisplayAlerts = 0
-            word.AutomationSecurity = 3
-            try:
-                word.Options.UsePrinterMetrics = True
-                word.Options.Pagination = True
-            except Exception:
-                pass
+            _ensure_word()
 
         if has_excel:
-            excel = win32com.client.DispatchEx("Excel.Application")
-            excel.Visible = 0
-            excel.DisplayAlerts = 0
-            excel.AutomationSecurity = 3
+            _ensure_excel()
 
         success_count = 0
         failed_items: List[str] = []
@@ -226,8 +245,9 @@ def run_word2pdf(
 
             try:
                 if src.suffix.lower() in (".doc", ".docx"):
+                    word_app = _ensure_word()
                     heartbeat_state["stage"] = "打开 Word 文档"
-                    doc = word.Documents.Open(
+                    doc = word_app.Documents.Open(
                         str(src.resolve()),
                         ConfirmConversions=False,
                         ReadOnly=True,
@@ -245,8 +265,9 @@ def run_word2pdf(
                     doc = None
 
                 else:
+                    excel_app = _ensure_excel()
                     heartbeat_state["stage"] = "打开 Excel 工作簿"
-                    wb = excel.Workbooks.Open(
+                    wb = excel_app.Workbooks.Open(
                         str(src.resolve()),
                         UpdateLinks=0,
                         ReadOnly=True,
@@ -278,6 +299,15 @@ def run_word2pdf(
             except pywintypes.com_error as e:
                 bridge.update_terminal(f"❌ 失败 {src.name}: COM 交互错误 {e}")
                 failed_items.append(src.name)
+                # RPC 断开/服务器崩溃时重置失效代理，避免拖垮同批后续文件
+                hresult = e.args[0] if getattr(e, "args", None) else None
+                if hresult in (-2147023174, -2147417851, -2147023170):
+                    if src.suffix.lower() in (".doc", ".docx"):
+                        _safe_quit_word(word)
+                        word = None
+                    else:
+                        _safe_quit_excel(excel)
+                        excel = None
 
             except PermissionError as e:
                 bridge.update_terminal(f"❌ 失败 {src.name}: 权限不足 {e}")
@@ -326,6 +356,12 @@ def run_word2pdf(
     finally:
         _safe_close_doc(doc)
         _safe_close_wb(wb)
+        if word is not None and saved_word_opts:
+            for attr, val in saved_word_opts.items():
+                try:
+                    setattr(word.Options, attr, val)
+                except Exception:
+                    pass
         _safe_quit_word(word)
         _safe_quit_excel(excel)
         ComManager.uninit()

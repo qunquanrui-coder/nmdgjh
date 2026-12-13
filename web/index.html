@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>泉泉的百宝箱</title>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
   <div class="toast-container" id="toast-container"></div>
@@ -22,7 +22,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <h2>泉泉的百宝箱</h2>
-              <span class="version-pill" id="app-version">v2.2.1</span>
+              <span class="version-pill" id="app-version">v2.3.0</span>
             </div>
             <div class="brand-sub">本地办公文档工具集</div>
           </div>
@@ -49,7 +49,7 @@
 
       <nav class="nav-menu" id="nav-menu">
         <a href="#" class="nav-item active" data-view="dashboard" data-keywords="概览 首页 状态 dashboard home" onclick="switchView('dashboard', this); return false;">
-          <span class="nav-badge cat-home">览</span>
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></span>
           <span class="nav-label">运行概览</span>
         </a>
 
@@ -57,48 +57,48 @@
           <span>文档处理</span>
           <span class="nav-group-count">9</span>
         </div>
-        <a href="#" class="nav-item" data-view="p2w" data-keywords="pdf word 提取 转换 docx p2w" onclick="switchView('p2w', this); return false;">
-          <span class="nav-badge cat-word">PW</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="p2w" data-keywords="pdf word 提取 转换 docx p2w" onclick="switchView('p2w', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg></span>
           <span class="nav-label">PDF 提取 Word</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="rmblank" data-keywords="空白页 清理 删除 word pdf rmblank" onclick="switchView('rmblank', this); return false;">
-          <span class="nav-badge cat-util">空</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="rmblank" data-keywords="空白页 清理 删除 word pdf rmblank" onclick="switchView('rmblank', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg></span>
           <span class="nav-label">空白页智能清理</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="pdfclean" data-keywords="扫描 去黑边 裁边 opencv pdfclean" onclick="switchView('pdfclean', this); return false;">
-          <span class="nav-badge cat-pdf">边</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="pdfclean" data-keywords="扫描 去黑边 裁边 opencv pdfclean" onclick="switchView('pdfclean', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"></path><path d="M18 22V8a2 2 0 0 0-2-2H2"></path></svg></span>
           <span class="nav-label">扫描件去黑边</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="pdfreplace" data-keywords="换页 替换 pdf 图片 书签 pdfreplace" onclick="switchView('pdfreplace', this); return false;">
-          <span class="nav-badge cat-pdf">换</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="pdfreplace" data-keywords="换页 替换 pdf 图片 书签 pdfreplace" onclick="switchView('pdfreplace', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg></span>
           <span class="nav-label">PDF 精准换页</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="split" data-keywords="拆分 切割 提取 页面 pdf split" onclick="switchView('split', this); return false;">
-          <span class="nav-badge cat-pdf">拆</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="split" data-keywords="拆分 切割 提取 页面 pdf split" onclick="switchView('split', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg></span>
           <span class="nav-label">PDF 精准拆分</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="wsplit" data-keywords="word 目录 大纲 拆解 拆分 wsplit" onclick="switchView('wsplit', this); return false;">
-          <span class="nav-badge cat-word">纲</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="wsplit" data-keywords="word 目录 大纲 拆解 拆分 wsplit" onclick="switchView('wsplit', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg></span>
           <span class="nav-label">Word 目录拆解</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="wmerge" data-keywords="word 合并 标书 批量 wmerge" onclick="switchView('wmerge', this); return false;">
-          <span class="nav-badge cat-word">合</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="wmerge" data-keywords="word 合并 标书 批量 wmerge" onclick="switchView('wmerge', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="12" height="16" rx="2"></rect><path d="M4 6v14a2 2 0 0 0 2 2h10"></path></svg></span>
           <span class="nav-label">Word 批量合并</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="unlock" data-keywords="解密 权限 密码 移除限制 pdf unlock" onclick="switchView('unlock', this); return false;">
-          <span class="nav-badge cat-util">解</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="unlock" data-keywords="解密 权限 密码 移除限制 pdf unlock" onclick="switchView('unlock', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg></span>
           <span class="nav-label">PDF 权限解密</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="comp" data-keywords="压缩 瘦身 体积 清晰度 pdf word comp" onclick="switchView('comp', this); return false;">
-          <span class="nav-badge cat-util">压</span>
+        <a href="#" class="nav-item" data-group="doc" data-view="comp" data-keywords="压缩 瘦身 体积 清晰度 pdf word comp" onclick="switchView('comp', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg></span>
           <span class="nav-label">文档极限瘦身</span>
           <span class="nav-running-dot"></span>
         </a>
@@ -107,41 +107,50 @@
           <span>转换与识别</span>
           <span class="nav-group-count">6</span>
         </div>
-        <a href="#" class="nav-item" data-view="ocr" data-keywords="ocr 识别 双层 可搜索 扫描 pdf" onclick="switchView('ocr', this); return false;">
-          <span class="nav-badge cat-ocr">OC</span>
+        <a href="#" class="nav-item" data-group="conv" data-view="ocr" data-keywords="ocr rapidocr 识别 双层 可搜索 扫描 模糊 pdf ai" onclick="switchView('ocr', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 16l4-8 4 8"></path><line x1="9.5" y1="13.5" x2="14.5" y2="13.5"></line></svg></span>
           <span class="nav-label">PDF OCR 增强</span>
+          <span class="nav-pill-tag">AI</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="i2p" data-keywords="图片 图像 转 pdf 合并 i2p jpg png" onclick="switchView('i2p', this); return false;">
-          <span class="nav-badge cat-ocr">图</span>
+        <a href="#" class="nav-item" data-group="conv" data-view="i2p" data-keywords="图片 图像 转 pdf 合并 i2p jpg png" onclick="switchView('i2p', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span>
           <span class="nav-label">图像转 PDF</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="w2p" data-keywords="word excel office 转 pdf 导出 w2p" onclick="switchView('w2p', this); return false;">
-          <span class="nav-badge cat-word">OF</span>
+        <a href="#" class="nav-item" data-group="conv" data-view="w2p" data-keywords="word excel office 转 pdf 导出 w2p" onclick="switchView('w2p', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><polyline points="10 15 12 17 16 13"></polyline></svg></span>
           <span class="nav-label">Office 转 PDF</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="p2i" data-keywords="pdf 转 图片 jpg 渲染 p2i" onclick="switchView('p2i', this); return false;">
-          <span class="nav-badge cat-pdf">JP</span>
+        <a href="#" class="nav-item" data-group="conv" data-view="p2i" data-keywords="pdf 转 图片 jpg 渲染 p2i" onclick="switchView('p2i', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"></rect><circle cx="8" cy="10" r="2"></circle><path d="M22 15l-5-5L5 20"></path></svg></span>
           <span class="nav-label">PDF 转图片</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="inv" data-keywords="发票 提取 excel 汇总 报销 inv" onclick="switchView('inv', this); return false;">
-          <span class="nav-badge cat-biz">票</span>
+        <a href="#" class="nav-item" data-group="conv" data-view="inv" data-keywords="发票 提取 excel 汇总 报销 inv" onclick="switchView('inv', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"></path><line x1="8" y1="8" x2="16" y2="8"></line><line x1="8" y1="12" x2="16" y2="12"></line><line x1="8" y1="16" x2="12" y2="16"></line></svg></span>
           <span class="nav-label">发票自动提取</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" data-view="diff" data-keywords="比对 对比 差异 word excel diff" onclick="switchView('diff', this); return false;">
-          <span class="nav-badge cat-biz">比</span>
+        <a href="#" class="nav-item" data-group="conv" data-view="diff" data-keywords="比对 对比 差异 word excel diff" onclick="switchView('diff', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1.5"></rect><rect x="14" y="4" width="7" height="16" rx="1.5"></rect><line x1="12" y1="2" x2="12" y2="22"></line></svg></span>
           <span class="nav-label">文档差异比对</span>
           <span class="nav-running-dot"></span>
         </a>
+
+        <div class="nav-empty-hint" id="nav-empty-hint">未找到匹配的工具，按 Esc 清空搜索</div>
       </nav>
 
       <div class="sidebar-footer">
-        <button type="button" class="sidebar-action-btn" id="theme-toggle-btn" onclick="toggleTheme()">浅色模式</button>
-        <button type="button" class="sidebar-action-btn" onclick="openLogsDir()">日志目录</button>
+        <button type="button" class="sidebar-action-btn" id="theme-toggle-btn" onclick="toggleTheme()">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"></line><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"></line><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"></line></svg>
+          <span id="theme-toggle-label">浅色模式</span>
+        </button>
+        <button type="button" class="sidebar-action-btn" onclick="openLogsDir()">
+          <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+          <span>日志目录</span>
+        </button>
       </div>
     </aside>
 
@@ -149,11 +158,11 @@
       <header class="page-header">
         <div class="header-title-wrap">
           <h1 id="page-title">运行概览</h1>
-          <p class="subtitle" id="page-subtitle">百宝箱引擎状态、快捷入口与运行诊断</p>
+          <p class="subtitle" id="page-subtitle">本地文档处理工作台 · 全离线零上传 · 原文件防覆盖保护</p>
         </div>
         <div class="header-meta" id="page-tags">
-          <span class="tag-chip">全离线处理</span>
-          <span class="tag-chip">原文件防覆盖保护</span>
+          <span class="tag-chip accent-chip">全离线处理</span>
+          <span class="tag-chip">原文件防覆盖</span>
         </div>
       </header>
 
@@ -164,22 +173,27 @@
             <div class="hero-panel">
               <div>
                 <div class="panel-kicker">LOCAL DOCUMENT WORKBENCH</div>
-                <h3>本地文档处理引擎已就绪</h3>
-                <p>集成 PDF、Word、Excel、OCR 与发票提取 15 项高频办公工具。全程本地运行、自动防覆盖保护原文件，实时日志在下方终端持续追踪。</p>
+                <h3>15 项本地办公文档引擎已就绪</h3>
+                <p>集成 PDF、Word、Excel、AI OCR 与发票提取等高频办公工具。全流程本地离线运行，自动隔离输出保护原文件，实时日志在下方终端持续追踪。</p>
+              </div>
+              <div class="hero-badges">
+                <span class="hero-badge">安全隔离输出</span>
+                <span class="hero-badge">拖拽即用</span>
+                <span class="hero-badge">支持接力流转</span>
               </div>
             </div>
-            <div class="metric-card">
-              <span>文档处理工具</span>
+            <div class="metric-card metric-violet">
+              <span>文档处理</span>
               <strong>9</strong>
               <small>拆解 / 合并 / 瘦身 / 换页</small>
             </div>
-            <div class="metric-card">
-              <span>转换与识别</span>
+            <div class="metric-card metric-cyan">
+              <span>转换识别</span>
               <strong>6</strong>
-              <small>OCR / 图片 / 发票 / 差异</small>
+              <small>AI OCR / 图像 / 发票 / 差异</small>
             </div>
-            <div class="metric-card accent-card">
-              <span>本次会话完成</span>
+            <div class="metric-card metric-emerald">
+              <span>本次已完成</span>
               <strong id="stat-completed">0</strong>
               <small id="stat-mode-desc">离线优先 · 安全输出</small>
             </div>
@@ -188,48 +202,63 @@
           <div class="dashboard-section">
             <div class="section-heading">
               <h3>高频快捷入口</h3>
-              <span>点击卡片即可直达对应工具，也可按 Ctrl+K 快速搜索</span>
+              <span>点击卡片即可直达对应工具，也可按 Ctrl+K 快速搜索或直接拖入文件</span>
             </div>
             <div class="quick-tool-grid" id="quick-tool-grid">
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('comp')">
-                <span class="quick-tool-badge cat-util">压</span>
+                <span class="quick-tool-badge cat-util">
+                  <svg viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+                </span>
                 <span class="quick-tool-body">
-                  <strong>文档极限瘦身</strong>
+                  <span class="quick-tool-title-row"><strong>文档极限瘦身</strong></span>
                   <small>PDF / Word 按清晰度智能分级压缩，定额达标</small>
                 </span>
               </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('pdfreplace')">
-                <span class="quick-tool-badge cat-pdf">换</span>
+                <span class="quick-tool-badge cat-pdf">
+                  <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+                </span>
                 <span class="quick-tool-body">
-                  <strong>PDF 精准换页</strong>
+                  <span class="quick-tool-title-row"><strong>PDF 精准换页</strong></span>
                   <small>图片 / PDF 页面替换，自动保留目录与内链</small>
                 </span>
               </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('p2w')">
-                <span class="quick-tool-badge cat-word">PW</span>
+                <span class="quick-tool-badge cat-word">
+                  <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>
+                </span>
                 <span class="quick-tool-body">
-                  <strong>PDF 提取 Word</strong>
+                  <span class="quick-tool-title-row"><strong>PDF 提取 Word</strong></span>
                   <small>支持可编辑排版解析与防乱码纯图双模式</small>
                 </span>
               </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('rmblank')">
-                <span class="quick-tool-badge cat-util">空</span>
+                <span class="quick-tool-badge cat-util">
+                  <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                </span>
                 <span class="quick-tool-body">
-                  <strong>空白页智能清理</strong>
+                  <span class="quick-tool-title-row"><strong>空白页智能清理</strong></span>
                   <small>Word / PDF 批量清理，修改前自动独立备份</small>
                 </span>
               </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('ocr')">
-                <span class="quick-tool-badge cat-ocr">OC</span>
+                <span class="quick-tool-badge cat-ocr">
+                  <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 16l4-8 4 8"></path><line x1="9.5" y1="13.5" x2="14.5" y2="13.5"></line></svg>
+                </span>
                 <span class="quick-tool-body">
-                  <strong>PDF OCR 增强</strong>
-                  <small>扫描件离线生成透明可搜索文本层</small>
+                  <span class="quick-tool-title-row">
+                    <strong>PDF OCR 增强</strong>
+                    <span class="badge-ai-upgrade">AI 升级</span>
+                  </span>
+                  <small>RapidOCR + 模糊增强，无损嵌入可搜索文本层</small>
                 </span>
               </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('inv')">
-                <span class="quick-tool-badge cat-biz">票</span>
+                <span class="quick-tool-badge cat-biz">
+                  <svg viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"></path><line x1="8" y1="8" x2="16" y2="8"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+                </span>
                 <span class="quick-tool-body">
-                  <strong>发票自动提取</strong>
+                  <span class="quick-tool-title-row"><strong>发票自动提取</strong></span>
                   <small>PDF / 图片发票去重识别并汇总为规范 Excel</small>
                 </span>
               </button>
@@ -266,7 +295,7 @@
               <div class="runtime-item">
                 <span class="runtime-dot ok" id="rt-dot-ocr"></span>
                 <div>
-                  <strong>Tesseract / OCR</strong>
+                  <strong>RapidOCR AI &amp; Tesseract</strong>
                   <small id="rt-desc-ocr">检测中...</small>
                 </div>
               </div>
@@ -282,16 +311,18 @@
               <span>采用灰度轮廓分析自动识别扫描仪黑边并用纯白遮盖；遇到全页外框或边界不确定时会自动保留原页面，避免误遮正文。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>目标路径</label>
-                <div class="field-with-clear">
-                  <input type="text" id="pdfclean-path" readonly placeholder="选择单个 PDF 文件或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('pdfclean-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>目标路径</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="pdfclean-path" readonly placeholder="选择单个 PDF 文件或包含 PDF 的文件夹（支持直接拖拽）">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('pdfclean-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('pdfclean-path', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('pdfclean-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('pdfclean-path', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('pdfclean-path')">选文件夹</button>
+                <div class="path-meta" id="meta-pdfclean-path"></div>
               </div>
-              <div class="path-meta" id="meta-pdfclean-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">单文件输出至同目录 *_去边.pdf，文件夹输出至「已去边」子目录</span>
@@ -308,32 +339,36 @@
               <span>支持单文件或批量换页，替换来源可为单张图片、图片文件夹或 PDF；自动保留并修复原 PDF 目录书签与跨页内部链接。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>目标 PDF</label>
-                <div class="field-with-clear">
-                  <input type="text" id="pdfreplace-target" readonly placeholder="支持单个 PDF 或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('pdfreplace-target')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>目标 PDF</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="pdfreplace-target" readonly placeholder="支持单个 PDF 或包含 PDF 的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('pdfreplace-target')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('pdfreplace-target', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('pdfreplace-target')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('pdfreplace-target', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('pdfreplace-target')">选文件夹</button>
+                <div class="path-meta" id="meta-pdfreplace-target"></div>
               </div>
-              <div class="path-meta" id="meta-pdfreplace-target"></div>
 
               <div class="input-group">
                 <label>目标页码</label>
                 <input type="text" id="pdfreplace-pages" placeholder="例如 1、3,5 或 5-7；开启文件名识别时自动留空">
               </div>
 
-              <div class="input-group">
-                <label>替换来源</label>
-                <div class="field-with-clear">
-                  <input type="text" id="pdfreplace-source" readonly placeholder="支持图片、图片文件夹或 PDF 文件/文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('pdfreplace-source')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>替换来源</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="pdfreplace-source" readonly placeholder="支持图片、图片文件夹或 PDF 文件/文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('pdfreplace-source')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('pdfreplace-source', 'pdf_or_image')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('pdfreplace-source')">选来源文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('pdfreplace-source', 'pdf_or_image')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('pdfreplace-source')">选来源文件夹</button>
+                <div class="path-meta" id="meta-pdfreplace-source"></div>
               </div>
-              <div class="path-meta" id="meta-pdfreplace-source"></div>
 
               <div class="input-group">
                 <label>来源页码</label>
@@ -367,28 +402,88 @@
           </div>
         </div>
 
-        <!-- PDF OCR 增强 -->
+        <!-- PDF OCR 增强（升级版双引擎 + 模糊增强） -->
         <div id="view-ocr" class="tool-view">
           <div class="glass-card">
             <div class="tool-tip">
               <span class="tool-tip-dot"></span>
-              <span>使用内置 Tesseract 中英文引擎对扫描件执行强制 OCR，在保持原版面视觉不变的前提下嵌入可搜索、可复制的透明文本层。</span>
+              <span>双引擎本地离线 OCR：默认使用 <strong>RapidOCR AI 引擎 (PP-OCRv4)</strong> 配合 OpenCV 模糊扫描件增强，在完全保留原版面视觉与清晰度的前提下无损嵌入透明可搜索文本层；也可随时切换为传统 Tesseract 引擎。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>目标路径</label>
-                <div class="field-with-clear">
-                  <input type="text" id="ocr-path" readonly placeholder="选择单个扫描版 PDF 或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('ocr-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>目标路径</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="ocr-path" readonly placeholder="选择单个扫描版 PDF 或包含 PDF 的文件夹（支持直接拖拽）">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('ocr-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('ocr-path', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('ocr-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('ocr-path', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('ocr-path')">选文件夹</button>
+                <div class="path-meta" id="meta-ocr-path"></div>
               </div>
-              <div class="path-meta" id="meta-ocr-path"></div>
+
+              <!-- 隐藏状态同步字段，供偏好持久化与任务分发读取 -->
+              <input type="hidden" id="ocr-engine" value="rapidocr">
+              <input type="hidden" id="ocr-enhance" value="auto">
+              <input type="hidden" id="ocr-dpi" value="220">
+
+              <div class="engine-card-grid" role="radiogroup" aria-label="OCR 识别引擎">
+                <button type="button" class="engine-card active" data-ocr-engine="rapidocr" onclick="selectOcrEngine('rapidocr')">
+                  <div class="engine-card-head">
+                    <span class="engine-card-title">RapidOCR 高精度 AI 引擎 (PP-OCRv4)</span>
+                    <span class="engine-rec-pill">推荐</span>
+                  </div>
+                  <span class="engine-card-desc">深度神经网络识别，针对模糊、低对比度、发灰中文扫描件准确率大幅提升，原版面无损且纯本地离线。</span>
+                </button>
+                <button type="button" class="engine-card" data-ocr-engine="tesseract" onclick="selectOcrEngine('tesseract')">
+                  <div class="engine-card-head">
+                    <span class="engine-card-title">Tesseract 传统引擎 (OCRmyPDF)</span>
+                  </div>
+                  <span class="engine-card-desc">经典开源引擎，支持传统排版兼容与多进程回退处理。</span>
+                </button>
+              </div>
+
+              <div class="ocr-tesseract-note" id="ocr-tesseract-note">
+                当前已选择 Tesseract 传统引擎，图像增强与识别 DPI 选项仅在 RapidOCR AI 引擎下生效。
+              </div>
+
+              <div class="ocr-controls-row" id="ocr-rapid-options">
+                <div class="segment-group">
+                  <div class="segment-label">
+                    <span>图像增强模式</span>
+                    <span class="inline-hint" id="ocr-enhance-hint">自动检测清晰度，模糊页智能二次修复择优</span>
+                  </div>
+                  <div class="segment-control">
+                    <button type="button" class="segment-btn active" data-ocr-enhance="auto" onclick="selectOcrEnhance('auto')">智能自适应 (推荐)</button>
+                    <button type="button" class="segment-btn" data-ocr-enhance="blur" onclick="selectOcrEnhance('blur')">深度模糊修复</button>
+                    <button type="button" class="segment-btn" data-ocr-enhance="fast" onclick="selectOcrEnhance('fast')">极速原图</button>
+                  </div>
+                </div>
+
+                <div class="segment-group">
+                  <div class="segment-label">
+                    <span>识别清晰度</span>
+                    <span class="inline-hint">字号极小/极模糊建议 300 DPI</span>
+                  </div>
+                  <div class="segment-control">
+                    <button type="button" class="segment-btn active" data-ocr-dpi="220" onclick="selectOcrDpi('220')">220 DPI</button>
+                    <button type="button" class="segment-btn" data-ocr-dpi="300" onclick="selectOcrDpi('300')">300 DPI (极清)</button>
+                    <button type="button" class="segment-btn" data-ocr-dpi="150" onclick="selectOcrDpi('150')">150 DPI</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="checkbox-row no-indent">
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="ocr-skip-text">
+                  <span>跳过已有可搜索文本的页面（混合文档仅识别纯图扫描页）</span>
+                </label>
+              </div>
             </div>
             <div class="action-bar">
-              <span class="action-bar-note">文件夹模式会自动跳过已生成的 *_可搜索.pdf</span>
-              <button type="button" class="btn-primary" onclick="execTask('ocr', this)">强制 OCR 生成双层 PDF</button>
+              <span class="action-bar-note">自动保留原文件，文件夹模式跳过已生成的 *_可搜索.pdf</span>
+              <button type="button" class="btn-primary" id="ocr-submit-btn" onclick="execTask('ocr', this)">开始高精度 OCR 识别</button>
             </div>
           </div>
         </div>
@@ -401,16 +496,18 @@
               <span>同时支持 Word (.doc/.docx) 与 PDF。Word 采用保守策略仅自动清理纯空白与手动分页空白页（保留分节/奇偶页版式），修改前自动生成 .blankbak 独立备份。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>目标路径</label>
-                <div class="field-with-clear">
-                  <input type="text" id="rmblank-path" readonly placeholder="选择 Word / PDF 文件或文件夹（自动递归）">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('rmblank-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>目标路径</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="rmblank-path" readonly placeholder="选择 Word / PDF 文件或文件夹（自动递归）">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('rmblank-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('rmblank-path', 'word_pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('rmblank-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('rmblank-path', 'word_pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('rmblank-path')">选文件夹</button>
+                <div class="path-meta" id="meta-rmblank-path"></div>
               </div>
-              <div class="path-meta" id="meta-rmblank-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">备份失败时将自动中止清理，确保原文档绝对安全</span>
@@ -427,16 +524,18 @@
               <span>「可编辑模式」还原文字与表格排版；「纯图模式」将每页高保真固化为图片嵌入 Word，适合复杂扫描件与防串行归档。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>PDF 路径</label>
-                <div class="field-with-clear">
-                  <input type="text" id="p2w-path" readonly placeholder="支持单个 PDF 或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('p2w-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>PDF 路径</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="p2w-path" readonly placeholder="支持单个 PDF 或包含 PDF 的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('p2w-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('p2w-path', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('p2w-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('p2w-path', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('p2w-path')">选文件夹</button>
+                <div class="path-meta" id="meta-p2w-path"></div>
               </div>
-              <div class="path-meta" id="meta-p2w-path"></div>
               <div class="input-group">
                 <label>转换模式</label>
                 <select id="p2w-mode" onchange="syncP2WModeUI()">
@@ -465,16 +564,18 @@
               <span>支持单个 PDF 或文件夹批量拆分，内置多级容错打开策略，每次拆分独立输出至新目录防止混杂旧结果。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>PDF 来源</label>
-                <div class="field-with-clear">
-                  <input type="text" id="split-path" readonly placeholder="支持单个 PDF 文件或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('split-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>PDF 来源</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="split-path" readonly placeholder="支持单个 PDF 文件或包含 PDF 的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('split-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('split-path', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('split-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('split-path', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('split-path')">选文件夹</button>
+                <div class="path-meta" id="meta-split-path"></div>
               </div>
-              <div class="path-meta" id="meta-split-path"></div>
               <div class="input-group">
                 <label>拆分模式</label>
                 <select id="split-mode" onchange="toggleSplitInputs()">
@@ -509,15 +610,17 @@
               <span>选择 Word 文档后自动极速扫描大纲标题层级并推荐最佳拆分级别，拆分过程完整保留原文档字体、表格与样式。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>Word 文件</label>
-                <div class="field-with-clear">
-                  <input type="text" id="wsplit-path" readonly placeholder="选择 .docx / .doc 文档并自动分析大纲">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('wsplit-path'); clearField('wsplit-out');">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>Word 文件</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="wsplit-path" readonly placeholder="选择 .docx / .doc 文档并自动分析大纲">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('wsplit-path'); clearField('wsplit-out');">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectWordFileForSplit('wsplit-path')">选择并分析大纲</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectWordFileForSplit('wsplit-path')">选择并分析大纲</button>
+                <div class="path-meta" id="meta-wsplit-path"></div>
               </div>
-              <div class="path-meta" id="meta-wsplit-path"></div>
               <div class="input-group">
                 <label>输出目录</label>
                 <div class="field-with-clear">
@@ -549,15 +652,17 @@
               <span>按自然数字顺序（如 1、2、10）依次合并目录内所有 .doc/.docx 文件，自动插入分页符与一级标题，并自动排除历史合并产物。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>文档文件夹</label>
-                <div class="field-with-clear">
-                  <input type="text" id="wmerge-dir" readonly placeholder="选择包含多个 Word 文档的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('wmerge-dir')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>文档文件夹</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="wmerge-dir" readonly placeholder="选择包含多个 Word 文档的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('wmerge-dir')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('wmerge-dir')">选择目录</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFolder('wmerge-dir')">选择目录</button>
+                <div class="path-meta" id="meta-wmerge-dir"></div>
               </div>
-              <div class="path-meta" id="meta-wmerge-dir"></div>
               <div class="input-group">
                 <label>输出文件名</label>
                 <input type="text" id="wmerge-name" value="合并版.docx" placeholder="输入合并后的文件名（自动补全 .docx）">
@@ -578,16 +683,18 @@
               <span>独立子进程隔离执行，安全解除打印、复制、批注及编辑权限限制；支持批量处理文件夹并分别统计成功与失败数量。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>PDF 来源</label>
-                <div class="field-with-clear">
-                  <input type="text" id="unlock-path" readonly placeholder="支持单个 PDF 或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('unlock-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>PDF 来源</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="unlock-path" readonly placeholder="支持单个 PDF 或包含 PDF 的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('unlock-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('unlock-path', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('unlock-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('unlock-path', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('unlock-path')">选文件夹</button>
+                <div class="path-meta" id="meta-unlock-path"></div>
               </div>
-              <div class="path-meta" id="meta-unlock-path"></div>
               <div class="input-group">
                 <label>打开密码</label>
                 <input type="password" id="unlock-pwd" placeholder="仅当文档需要打开密码时填写，否则留空">
@@ -630,16 +737,18 @@
               <span>支持单文件或文件夹批量智能清晰度分级压缩：自动检测每张图片的视觉锐度、有效 DPI 与字节密度，高清冗余图重点压缩，模糊/低清扫描图重点保护。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>目标来源</label>
-                <div class="field-with-clear">
-                  <input type="text" id="comp-path" readonly placeholder="支持 PDF、Word (.docx/.doc) 或文件夹批量瘦身">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('comp-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>目标来源</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="comp-path" readonly placeholder="支持 PDF、Word (.docx/.doc) 或文件夹批量瘦身">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('comp-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('comp-path', 'word_pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('comp-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('comp-path', 'word_pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('comp-path')">选文件夹</button>
+                <div class="path-meta" id="meta-comp-path"></div>
               </div>
-              <div class="path-meta" id="meta-comp-path"></div>
               <div class="input-group">
                 <label>目标大小</label>
                 <input type="number" id="comp-size" value="180" min="1" step="any" style="width:110px;min-width:110px;flex:0 0 auto">
@@ -676,15 +785,17 @@
               <span>支持 JPG / PNG / BMP / WebP / TIFF，按自然数字顺序无损打包合并；透明 PNG 自动补白底，自动校正手机拍照 EXIF 方向。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>图片文件夹</label>
-                <div class="field-with-clear">
-                  <input type="text" id="i2p-path" readonly placeholder="选择包含图片的文件夹（自动递归子目录）">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('i2p-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>图片文件夹</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="i2p-path" readonly placeholder="选择包含图片的文件夹（自动递归子目录）">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('i2p-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('i2p-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFolder('i2p-path')">选文件夹</button>
+                <div class="path-meta" id="meta-i2p-path"></div>
               </div>
-              <div class="path-meta" id="meta-i2p-path"></div>
             </div>
             <div class="action-bar">
               <span class="action-bar-note">每个含图目录将自动生成与目录同名的 PDF 文件</span>
@@ -701,16 +812,18 @@
               <span>调用本地 Office 原生引擎导出，自动更新目录并保留标题书签；同时支持 Word (.docx/.doc) 与 Excel (.xlsx/.xls) 批量导出。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>输入来源</label>
-                <div class="field-with-clear">
-                  <input type="text" id="w2p-path" readonly placeholder="支持单个 Office 文件或整个文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('w2p-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>输入来源</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="w2p-path" readonly placeholder="支持单个 Office 文件或整个文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('w2p-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('w2p-path', 'office')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('w2p-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('w2p-path', 'office')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('w2p-path')">选文件夹</button>
+                <div class="path-meta" id="meta-w2p-path"></div>
               </div>
-              <div class="path-meta" id="meta-w2p-path"></div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="w2p-doc">
@@ -741,16 +854,18 @@
               <span>支持单个 PDF 或文件夹批量渲染，精准遵循 PDF 裁剪框（CropBox）与旋转角度，并写入真实 DPI 元数据。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>PDF 来源</label>
-                <div class="field-with-clear">
-                  <input type="text" id="p2i-path" readonly placeholder="支持单个 PDF 文件或包含 PDF 的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('p2i-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>PDF 来源</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="p2i-path" readonly placeholder="支持单个 PDF 文件或包含 PDF 的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('p2i-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('p2i-path', 'pdf')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('p2i-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('p2i-path', 'pdf')">选文件</button>
-                <button type="button" class="btn-secondary" onclick="selectFolder('p2i-path')">选文件夹</button>
+                <div class="path-meta" id="meta-p2i-path"></div>
               </div>
-              <div class="path-meta" id="meta-p2i-path"></div>
               <div class="input-group">
                 <label>长边像素</label>
                 <input type="number" id="p2i-edge" value="2048" min="100" max="20000" style="width:110px;min-width:110px;flex:0 0 auto">
@@ -773,15 +888,17 @@
               <span>自动解析电子发票 PDF 文本，扫描件或图片自动回退 RapidOCR 识别；支持红字负数发票与发票号自动去重，生成规范排版汇总表。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>发票目录</label>
-                <div class="field-with-clear">
-                  <input type="text" id="inv-path" readonly placeholder="选择存放 PDF / 图片发票的文件夹">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('inv-path')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>发票目录</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="inv-path" readonly placeholder="选择存放 PDF / 图片发票的文件夹">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('inv-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('inv-path')">选文件夹</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFolder('inv-path')">选文件夹</button>
+                <div class="path-meta" id="meta-inv-path"></div>
               </div>
-              <div class="path-meta" id="meta-inv-path"></div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="inv-rec" checked>
@@ -804,24 +921,28 @@
               <span>支持两个 .docx（含段落与合并表格去重比对）或两个 .xlsx（同时比对计算值与公式文本）深度比对，并生成高亮 Excel 差异报告。</span>
             </div>
             <div class="form-grid">
-              <div class="input-group">
-                <label>原版本文件</label>
-                <div class="field-with-clear">
-                  <input type="text" id="diff-f1" readonly placeholder="选择基准版本 .docx 或 .xlsx">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('diff-f1')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>原版本文件</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="diff-f1" readonly placeholder="选择基准版本 .docx 或 .xlsx">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('diff-f1')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('diff-f1', 'diff')">选文件</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('diff-f1', 'diff')">选文件</button>
+                <div class="path-meta" id="meta-diff-f1"></div>
               </div>
-              <div class="path-meta" id="meta-diff-f1"></div>
-              <div class="input-group">
-                <label>修改后文件</label>
-                <div class="field-with-clear">
-                  <input type="text" id="diff-f2" readonly placeholder="选择修改后的同类型文件">
-                  <button type="button" class="clear-input-btn" title="清空" onclick="clearField('diff-f2')">×</button>
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>修改后文件</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="diff-f2" readonly placeholder="选择修改后的同类型文件">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('diff-f2')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('diff-f2', 'diff')">选文件</button>
                 </div>
-                <button type="button" class="btn-secondary" onclick="selectFile('diff-f2', 'diff')">选文件</button>
+                <div class="path-meta" id="meta-diff-f2"></div>
               </div>
-              <div class="path-meta" id="meta-diff-f2"></div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="diff-strict" checked>
@@ -885,18 +1006,24 @@
             <span>处理日志 // LOCAL ENGINE</span>
           </div>
           <div class="terminal-actions">
-            <button type="button" class="term-btn" onclick="copyTerminalLogs()">复制</button>
-            <button type="button" class="term-btn" onclick="clearTerminalLogs()">清空</button>
+            <button type="button" class="term-btn" onclick="copyTerminalLogs()">
+              <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              <span>复制</span>
+            </button>
+            <button type="button" class="term-btn" onclick="clearTerminalLogs()">
+              <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>
+              <span>清空</span>
+            </button>
             <button type="button" class="term-btn" id="term-size-btn" onclick="cycleTerminalSize()">展开</button>
           </div>
         </div>
         <div class="terminal-body" id="terminal">
-          <div class="log-line log-success">[✓] 百宝箱本地引擎已就绪。</div>
+          <div class="log-line log-success">[✓] 百宝箱本地引擎已就绪（RapidOCR AI + 本地文档工具集）。</div>
         </div>
       </div>
     </main>
   </div>
 
-  <script src="script.js?v=11"></script>
+  <script src="script.js?v=12"></script>
 </body>
 </html>

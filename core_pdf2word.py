@@ -6,11 +6,16 @@ from docx.shared import Mm
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from safe_output import publish_output
 
-def _convert_image_mode(pdf_path, docx_path, dpi, progress_callback):
+def _convert_image_mode(pdf_path, docx_path, dpi, progress_callback, report_page_progress: bool = True):
     """纯图模式固化逻辑"""
     doc = fitz.open(pdf_path)
     word_doc = Document()
     try:
+        if getattr(doc, "needs_pass", False):
+            raise ValueError("PDF 已加密，请先解密后再转换")
+        total = len(doc)
+        if total == 0:
+            raise ValueError("PDF 不包含任何页面")
         with tempfile.TemporaryDirectory() as tmp_dir:
             section = word_doc.sections[0]
             section.left_margin = section.right_margin = section.top_margin = section.bottom_margin = Mm(12.7)
@@ -21,14 +26,14 @@ def _convert_image_mode(pdf_path, docx_path, dpi, progress_callback):
                 p0 = word_doc.paragraphs[0]
                 p0._element.getparent().remove(p0._element)
             
-            total = len(doc)
             for i in range(total):
                 if bridge.is_cancelled():
                     raise InterruptedError("任务已由用户中止")
                 # 每渲染 2 页发一次心跳进度到前端
                 if i % 2 == 0 or i == total - 1:
                     progress_callback(f"  └─ 正在固化图片页 {i+1}/{total}...")
-                    bridge.update_progress(i + 1, total, f"固化图片页 {i + 1}/{total}")
+                    if report_page_progress:
+                        bridge.update_progress(i + 1, total, f"固化图片页 {i + 1}/{total}")
                     
                 pix = doc[i].get_pixmap(matrix=fitz.Matrix(int(dpi)/72, int(dpi)/72), alpha=False)
                 img_p = Path(tmp_dir) / f"{i}.png"
@@ -51,10 +56,18 @@ def _run_editable_mode(f, out, res_container):
     """在独立子线程中运行耗时极高的解析引擎，防止堵塞 Web 界面"""
     cv = None
     try:
+        with fitz.open(str(f)) as check_doc:
+            if getattr(check_doc, "needs_pass", False):
+                raise ValueError("PDF 已加密，请先解密后再转换")
+            if len(check_doc) == 0:
+                raise ValueError("PDF 不包含任何页面")
+        if bridge.is_cancelled():
+            res_container['status'] = 'cancelled'
+            return
         from pdf2docx import Converter
         cv = Converter(str(f))
         cv.convert(str(out))
-        res_container['status'] = 'ok'
+        res_container['status'] = 'cancelled' if bridge.is_cancelled() else 'ok'
     except ImportError:
         res_container['status'] = 'error'
         res_container['error'] = "缺少 pdf2docx 库，如果已打包请检查 build_modern.py 是否漏了 --hidden-import=pdf2docx"
@@ -68,9 +81,9 @@ def _run_editable_mode(f, out, res_container):
             except Exception:
                 pass
 
-def _run_image_mode(f, out, dpi, res_container):
+def _run_image_mode(f, out, dpi, res_container, report_page_progress: bool = True):
     try:
-        _convert_image_mode(f, out, dpi, lambda msg: res_container.update({'msg': msg}))
+        _convert_image_mode(f, out, dpi, lambda msg: res_container.update({'msg': msg}), report_page_progress=report_page_progress)
         res_container['status'] = 'ok'
     except InterruptedError:
         res_container['status'] = 'cancelled'
@@ -134,9 +147,9 @@ def run_pdf2word(path_str, mode, dpi):
                     # 3. 将高负载任务挂入独立线程
                     if mode == "editable":
                         bridge.update_terminal("  └─ 正在深度分析排版 (若文件超大可能需要几分钟，请耐心等待)...")
-                        t = threading.Thread(target=_run_editable_mode, args=(f, tmp_out, res_container))
+                        t = threading.Thread(target=_run_editable_mode, args=(f, tmp_out, res_container), daemon=True)
                     else:
-                        t = threading.Thread(target=_run_image_mode, args=(f, tmp_out, dpi_val, res_container))
+                        t = threading.Thread(target=_run_image_mode, args=(f, tmp_out, dpi_val, res_container, len(valid_files) == 1), daemon=True)
 
                     t.start()
 
@@ -145,7 +158,13 @@ def run_pdf2word(path_str, mode, dpi):
                     last_heartbeat = 0.0
                     last_msg = ""
                     while t.is_alive():
-                        time.sleep(0.5)
+                        t.join(timeout=0.5)
+                        if bridge.is_cancelled() and mode == "editable":
+                            return {
+                                "status": "cancelled",
+                                "msg": f"任务已中止（已完成 {success_count}/{len(valid_files)} 个）",
+                                "data": {"output_path": str(last_out if (p.is_file() and last_out) else (p if p.is_dir() else p.parent))},
+                            }
                         curr_msg = res_container.get('msg', '')
                         if curr_msg and curr_msg != last_msg:
                             bridge.update_terminal(curr_msg)
@@ -160,6 +179,8 @@ def run_pdf2word(path_str, mode, dpi):
                                 stage = curr_msg or "纯图模式转换"
                             bridge.update_terminal(f"⏳ [{f.name}] {stage} 进行中，已耗时 {elapsed}s")
                             last_heartbeat = now
+
+                    t.join(timeout=1.0)
 
                     if res_container.get('status') == 'cancelled':
                         return {

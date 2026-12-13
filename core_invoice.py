@@ -74,11 +74,12 @@ def get_standard_rate(ocr_rate_str: str):
         return None
     val = int(nums[0])
     if val in [13, 9, 6, 5, 3, 1, 0]: return val / 100.0
+    if str(val).endswith("13"): return 0.13
     if val % 10 == 1: return 0.01
     if val % 10 == 3: return 0.03
     if val % 10 == 5: return 0.05
     if val % 10 == 6: return 0.06
-    if str(val).endswith("13"): return 0.13
+    if val % 10 == 9: return 0.09
     return None
 
 def calculate_rate_from_amounts(pre_tax: float, tax: float):

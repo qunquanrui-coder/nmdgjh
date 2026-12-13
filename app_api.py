@@ -22,8 +22,9 @@ import webview
 import bridge
 
 _logger = logging.getLogger("app_api")
+_ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.3.0"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
@@ -332,11 +333,14 @@ def open_path(path_str: str):
     try:
         if sys.platform == "win32":
             if target.is_file():
-                subprocess.Popen(["explorer", "/select,", str(target)])
+                # 使用原始未打补丁的 Popen + 显式引号，避免路径含逗号或与 OCR 子进程补丁冲突
+                _ORIGINAL_POPEN(f'explorer /select,"{target}"')
             else:
                 os.startfile(str(target))
+        elif sys.platform == "darwin":
+            _ORIGINAL_POPEN(["open", "-R", str(target)] if target.is_file() else ["open", str(target)])
         else:
-            os.startfile(str(target))
+            _ORIGINAL_POPEN(["xdg-open", str(target.parent if target.is_file() else target)])
         return {"status": "success", "msg": f"已打开: {target.name}", "data": str(target)}
     except Exception as e:
         return {"status": "error", "msg": f"打开路径失败: {e}"}
@@ -357,10 +361,25 @@ def get_system_status():
     tess_candidates = [
         base_dir / "runtime" / "Tesseract" / "tesseract.exe",
         base_dir / "runtime" / "Tesseract" / "bin" / "tesseract.exe",
+        base_dir / "Tesseract" / "tesseract.exe",
     ]
-    tess_exe_ok = any(p.exists() for p in tess_candidates) or bool(shutil.which("tesseract"))
-    tessdata_dir = base_dir / "runtime" / "Tesseract" / "tessdata"
-    tessdata_ok = (tessdata_dir / "chi_sim.traineddata").exists() and (tessdata_dir / "eng.traineddata").exists()
+    which_tess = shutil.which("tesseract")
+    tess_exe_ok = any(p.exists() for p in tess_candidates) or bool(which_tess)
+    tessdata_candidates = [
+        base_dir / "runtime" / "Tesseract" / "tessdata",
+        base_dir / "runtime" / "Tesseract" / "share" / "tessdata",
+        base_dir / "Tesseract" / "tessdata",
+    ]
+    env_tessdata = os.environ.get("TESSDATA_PREFIX")
+    if env_tessdata:
+        tessdata_candidates.append(Path(env_tessdata))
+    if which_tess:
+        tess_parent = Path(which_tess).resolve().parent
+        tessdata_candidates.extend([tess_parent / "tessdata", tess_parent.parent / "tessdata"])
+    tessdata_ok = any(
+        d.is_dir() and (d / "chi_sim.traineddata").exists() and (d / "eng.traineddata").exists()
+        for d in tessdata_candidates
+    )
     ocr_ok = tess_exe_ok and tessdata_ok
 
     office_ok = sys.platform == "win32" and importlib.util.find_spec("win32com") is not None
@@ -388,8 +407,16 @@ def get_system_status():
                     "detail": "PyMuPDF + Poppler 已就绪" if (fitz_ok and poppler_ok) else ("PyMuPDF 已就绪" if fitz_ok else "缺少 PyMuPDF"),
                 },
                 "ocr": {
-                    "ok": ocr_ok,
-                    "detail": "Tesseract 中英文包 + RapidOCR 就绪" if (ocr_ok and rapidocr_ok) else ("Tesseract 就绪" if ocr_ok else "缺少 Tesseract 语言包"),
+                    "ok": rapidocr_ok or ocr_ok,
+                    "detail": (
+                        "RapidOCR AI (PP-OCRv4) + Tesseract 双引擎就绪"
+                        if (rapidocr_ok and ocr_ok)
+                        else (
+                            "RapidOCR AI (PP-OCRv4) 引擎就绪"
+                            if rapidocr_ok
+                            else ("仅 Tesseract 引擎就绪" if ocr_ok else "缺少本地 OCR 引擎")
+                        )
+                    ),
                 },
             },
         },
@@ -508,11 +535,14 @@ class AppApi:
         try:
             _logger.info("Starting API task: %s", func_name)
             if is_long_task:
+                should_init_progress = False
                 with _run_state_lock:
                     if _active_run_tasks == 0:
                         bridge.reset_cancel()
-                        bridge.update_progress(0, 100, "引擎启动中...")
+                        should_init_progress = True
                     _active_run_tasks += 1
+                if should_init_progress:
+                    bridge.update_progress(0, 100, "引擎启动中...")
 
             if need_com:
                 pythoncom.CoInitialize()
@@ -534,10 +564,13 @@ class AppApi:
 
         finally:
             if is_long_task:
+                should_clear_progress = False
                 with _run_state_lock:
                     _active_run_tasks = max(0, _active_run_tasks - 1)
                     if _active_run_tasks == 0:
-                        bridge.update_progress(0, 0, "")
+                        should_clear_progress = True
+                if should_clear_progress:
+                    bridge.update_progress(0, 0, "")
             if com_initialized:
                 try:
                     pythoncom.CoUninitialize()

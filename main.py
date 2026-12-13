@@ -105,6 +105,7 @@ def _bind_drag_and_drop(window) -> None:
 
 
 def on_window_closed():
+    bridge.set_window(None)
     bridge.request_cancel()
     bridge.terminate_active_processes()
     gc.collect()

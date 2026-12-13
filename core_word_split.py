@@ -27,17 +27,31 @@ class WordSplitterEngine:
     def __init__(self) -> None:
         self._stop_event = threading.Event()
 
-    def _apply_speed_hacks(self, word: Any) -> None:
+    def _apply_speed_hacks(self, word: Any) -> Dict[str, Any]:
         # Fail closed if macros cannot be disabled before opening a document.
         word.AutomationSecurity = 3
+        saved: Dict[str, Any] = {}
         try:
             word.ScreenUpdating = False
-            word.Options.Pagination = False
-            word.Options.CheckSpellingAsYouType = False
-            word.Options.CheckGrammarAsYouType = False
+            for attr in ("Pagination", "CheckSpellingAsYouType", "CheckGrammarAsYouType"):
+                try:
+                    saved[attr] = getattr(word.Options, attr)
+                    setattr(word.Options, attr, False)
+                except Exception:
+                    pass
             word.DisplayAlerts = 0
         except pythoncom.com_error:
             pass
+        return saved
+
+    def _restore_word_options(self, word: Any, saved: Dict[str, Any]) -> None:
+        if not word or not saved:
+            return
+        for attr, val in saved.items():
+            try:
+                setattr(word.Options, attr, val)
+            except Exception:
+                pass
 
     def _clear_clipboard(self) -> None:
         try:
@@ -66,7 +80,7 @@ class WordSplitterEngine:
                         if m:
                             lvl = int(m.group(1))
                     
-                    # 尝试从 XML 底层提取
+                    # 尝试从段落 XML 及样式继承链提取 w:outlineLvl（兼容中文模板自定义样式）
                     if not lvl:
                         pPr = getattr(para._element, 'pPr', None)
                         if pPr is not None:
@@ -74,6 +88,24 @@ class WordSplitterEngine:
                             if outline is not None:
                                 try: lvl = int(outline.val) + 1
                                 except ValueError: pass
+                    if not lvl and para.style is not None:
+                        seen_styles = set()
+                        cur_style = para.style
+                        while cur_style is not None and id(cur_style) not in seen_styles:
+                            seen_styles.add(id(cur_style))
+                            st_elem = getattr(cur_style, '_element', None)
+                            st_pPr = st_elem.find(qn('w:pPr')) if st_elem is not None else None
+                            if st_pPr is not None:
+                                outline = st_pPr.find(qn('w:outlineLvl'))
+                                if outline is not None:
+                                    try:
+                                        val = int(outline.val) + 1
+                                        if 1 <= val <= 9:
+                                            lvl = val
+                                            break
+                                    except ValueError:
+                                        pass
+                            cur_style = getattr(cur_style, 'base_style', None)
                                 
                     if lvl and 1 <= lvl <= 9 and para.text.strip():
                         level_counts[lvl] = level_counts.get(lvl, 0) + 1
@@ -84,11 +116,19 @@ class WordSplitterEngine:
         if not level_counts:
             pythoncom.CoInitialize()
             word: Any = None
+            saved_opts: Dict[str, Any] = {}
             try:
                 word = win32.DispatchEx("Word.Application")
                 word.Visible = False
-                self._apply_speed_hacks(word)
-                doc = word.Documents.Open(str(doc_path.resolve()), False, True, False)
+                saved_opts = self._apply_speed_hacks(word)
+                doc = word.Documents.Open(
+                    str(doc_path.resolve()),
+                    ConfirmConversions=False,
+                    ReadOnly=True,
+                    AddToRecentFiles=False,
+                    PasswordDocument="",
+                    WritePasswordDocument="",
+                )
 
                 for lvl in range(1, 10):
                     rng = doc.Range(0, 0)
@@ -117,6 +157,7 @@ class WordSplitterEngine:
             finally:
                 gc.collect()
                 if word:
+                    self._restore_word_options(word, saved_opts)
                     try: word.Quit(0)
                     except Exception: pass
                 pythoncom.CoUninitialize()
@@ -127,13 +168,21 @@ class WordSplitterEngine:
         pythoncom.CoInitialize()
         word: Any = None
         source_doc: Any = None
+        saved_opts: Dict[str, Any] = {}
         try:
             res_container['msg'] = "[*] 拉起底层 Word 进程并加载文件..."
             word = win32.DispatchEx("Word.Application")
             word.Visible = False
-            self._apply_speed_hacks(word)
+            saved_opts = self._apply_speed_hacks(word)
 
-            source_doc = word.Documents.Open(str(doc_path.resolve()), False, True)
+            source_doc = word.Documents.Open(
+                str(doc_path.resolve()),
+                ConfirmConversions=False,
+                ReadOnly=True,
+                AddToRecentFiles=False,
+                PasswordDocument="",
+                WritePasswordDocument="",
+            )
             doc_end_pos = source_doc.Range().End
 
             all_headings_dict: Dict[int, Dict[str, Any]] = {}
@@ -237,7 +286,17 @@ class WordSplitterEngine:
                                 char = last_char_rng.Text
 
                                 if not char: break
-                                if char in ('\x0c', '\x0e', '\x0b', '\n', ' ', '\t', '\u3000', '\xa0'):
+                                if char == '\x0c':
+                                    # 仅删除手动分页符 ^m，严禁误删分节符 ^b
+                                    chk = last_char_rng.Duplicate
+                                    chk.Find.ClearFormatting()
+                                    chk.Find.Text = "^b"
+                                    chk.Find.Forward = True
+                                    chk.Find.Wrap = 0
+                                    if chk.Find.Execute():
+                                        break
+                                    last_char_rng.Delete()
+                                elif char in ('\x0e', '\x0b', '\n', ' ', '\t', '\u3000', '\xa0'):
                                     last_char_rng.Delete()
                                 elif char == '\r':
                                     p_count = new_doc.Paragraphs.Count
@@ -296,6 +355,7 @@ class WordSplitterEngine:
                 try: source_doc.Close(0)
                 except pythoncom.com_error: pass
             if word:
+                self._restore_word_options(word, saved_opts)
                 try: word.Quit(0)
                 except pythoncom.com_error: pass
             source_doc = None

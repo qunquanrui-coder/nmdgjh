@@ -387,6 +387,10 @@ def _target_pages_from_pdf_filename(source_path: Path, source_count: int) -> lis
 def _infer_filename_pdf_mapping(source_path: Path, source_pages_text: str) -> list[tuple[int, int]]:
     source_doc = fitz.open(str(source_path))
     try:
+        if getattr(source_doc, "needs_pass", False):
+            raise ValueError("来源 PDF 已加密，请先解密后再换页")
+        if len(source_doc) == 0:
+            raise ValueError("来源 PDF 没有页面")
         if (source_pages_text or "").strip():
             source_indexes = _parse_page_ranges(source_pages_text, len(source_doc), "来源 PDF")
         else:
@@ -423,9 +427,24 @@ def _infer_filename_image_mapping(source_path: Path, source_pages_text: str) -> 
 
 
 def _make_image_page(pdf_doc: fitz.Document, image_path: Path, rect: fitz.Rect) -> None:
+    import io
+    from PIL import Image, ImageOps
+
     page = pdf_doc.new_page(width=rect.width, height=rect.height)
     page.draw_rect(page.rect, color=None, fill=(1, 1, 1))
-    page.insert_image(page.rect, filename=str(image_path), keep_proportion=True)
+    # 统一经 Pillow 校正 EXIF 方向、兼容 WebP/TIFF/透明图补白，避免 PyMuPDF 报 FzErrorFormat 或旋转错误
+    with Image.open(image_path) as im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            out = bg
+        else:
+            out = im.convert("RGB")
+        buf = io.BytesIO()
+        out.save(buf, format="PNG")
+        page.insert_image(page.rect, stream=buf.getvalue(), keep_proportion=True)
 
 
 def _build_replacement_doc(source_path: Path, source_pages_text: str, target_rects: list[fitz.Rect]) -> fitz.Document:
@@ -451,6 +470,10 @@ def _build_replacement_doc(source_path: Path, source_pages_text: str, target_rec
         elif suffix == ".pdf":
             source_doc = fitz.open(str(source_path))
             try:
+                if getattr(source_doc, "needs_pass", False):
+                    raise ValueError("来源 PDF 已加密，请先解密后再换页")
+                if len(source_doc) == 0:
+                    raise ValueError("来源 PDF 没有页面")
                 if (source_pages_text or "").strip():
                     page_indexes = _parse_page_ranges(source_pages_text, len(source_doc), "来源 PDF")
                 else:
@@ -536,9 +559,18 @@ def _replace_pages_by_filename_pdf_mapping(
     mapping: list[tuple[int, int]],
 ) -> Path:
     target_doc = fitz.open(str(pdf_path))
-    source_doc = fitz.open(str(source_path))
+    source_doc = None
 
     try:
+        if getattr(target_doc, "needs_pass", False):
+            raise ValueError("目标 PDF 已加密，请先解密后再换页")
+        if len(target_doc) == 0:
+            raise ValueError("目标 PDF 没有页面")
+        source_doc = fitz.open(str(source_path))
+        if getattr(source_doc, "needs_pass", False):
+            raise ValueError("来源 PDF 已加密，请先解密后再换页")
+        if len(source_doc) == 0:
+            raise ValueError("来源 PDF 没有页面")
         toc_snapshot = _snapshot_toc(target_doc)
         if not mapping:
             raise ValueError("没有可执行的来源 PDF 文件名页码映射")
@@ -562,7 +594,8 @@ def _replace_pages_by_filename_pdf_mapping(
         return _save_pdf_safely(target_doc, output_path)
 
     finally:
-        source_doc.close()
+        if source_doc is not None:
+            source_doc.close()
         target_doc.close()
 
 
@@ -574,6 +607,10 @@ def _replace_pages_by_filename_image_mapping(
     target_doc = fitz.open(str(pdf_path))
 
     try:
+        if getattr(target_doc, "needs_pass", False):
+            raise ValueError("目标 PDF 已加密，请先解密后再换页")
+        if len(target_doc) == 0:
+            raise ValueError("目标 PDF 没有页面")
         toc_snapshot = _snapshot_toc(target_doc)
         if not mapping:
             raise ValueError("没有可执行的图片文件名页码映射")
@@ -692,7 +729,7 @@ def run_pdf_replace(
                 return {
                     "status": source_folder_result["status"],
                     "msg": source_folder_result["msg"],
-                    "data": str(output_dir),
+                    "data": {"output_path": str(output_dir)},
                 }
 
         if source_path.is_dir() and source_folder_mode == "variants":

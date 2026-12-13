@@ -36,7 +36,9 @@ class PDFUnlockTests(unittest.TestCase):
             result = core_unlock.run_unlock(str(folder), "correct", False, True, 1, False)
 
             self.assertEqual(result["status"], "partial", result)
-            self.assertEqual(result["data"], {"succeeded": 1, "failed": 1})
+            self.assertEqual(result["data"]["succeeded"], 1)
+            self.assertEqual(result["data"]["failed"], 1)
+            self.assertEqual(Path(result["data"]["output_path"]).resolve(), folder.resolve())
             self.assertEqual(old.read_bytes(), b"previous result")
             with fitz.open(folder / "good_unlocked (1).pdf") as output:
                 self.assertFalse(output.needs_pass)

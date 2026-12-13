@@ -63,7 +63,7 @@ def _open_pdf_robust(path):
                 except Exception: pass
     return None, " | ".join(errs)
 
-def _split_single_pdf(pdf_path: Path, mode, fixed, parts, start, end):
+def _split_single_pdf(pdf_path: Path, mode, fixed, parts, start, end, report_page_progress: bool = True):
     doc, err = _open_pdf_robust(str(pdf_path))
     if doc is None:
         return {"status": "error", "msg": err}
@@ -125,8 +125,11 @@ def _split_single_pdf(pdf_path: Path, mode, fixed, parts, start, end):
                 new_doc.insert_pdf(doc, from_page=s - 1, to_page=e - 1)
                 new_doc.save(str(out_dir / fname))
             bridge.update_terminal(f"[*] 导出: {fname}")
-            bridge.update_progress(idx, len(ranges), f"拆分 {pdf_path.name} ({idx}/{len(ranges)})")
+            if report_page_progress:
+                bridge.update_progress(idx, len(ranges), f"拆分 {pdf_path.name} ({idx}/{len(ranges)})")
         return {"status": "success", "msg": f"保存至: {out_dir.name}", "data": {"output_path": str(out_dir)}}
+    except Exception as exc:
+        return {"status": "error", "msg": str(exc)}
     finally:
         doc.close()
         if hasattr(doc, "_mmap_mv") and doc._mmap_mv is not None:
@@ -145,35 +148,43 @@ def _split_single_pdf(pdf_path: Path, mode, fixed, parts, start, end):
 
 @bridge.expose
 def run_split(path, mode, fixed, parts, start, end):
-    if not path or not str(path).strip():
-        return {"status": "error", "msg": "请选择要拆分的 PDF 文件或文件夹。"}
-    target = Path(str(path).strip())
-    if target.is_dir():
-        pdfs = sorted(
-            [p for p in target.iterdir() if p.is_file() and p.suffix.lower() == ".pdf" and not p.name.startswith("~$")],
-            key=lambda x: x.name.lower(),
-        )
-        if not pdfs:
-            return {"status": "error", "msg": "文件夹中未找到可拆分的 PDF 文件。"}
-        succeeded = 0
-        failed = []
-        for idx, pdf in enumerate(pdfs, 1):
-            if bridge.is_cancelled():
-                return {"status": "cancelled", "msg": f"任务已中止（已完成 {succeeded}/{len(pdfs)} 个）", "data": {"output_path": str(target)}}
-            bridge.update_terminal(f"[*] 批量拆分 ({idx}/{len(pdfs)}): {pdf.name}")
-            res = _split_single_pdf(pdf, mode, fixed, parts, start, end)
-            if res.get("status") == "success":
-                succeeded += 1
-            elif res.get("status") == "cancelled":
-                return {"status": "cancelled", "msg": f"任务已中止（已完成 {succeeded}/{len(pdfs)} 个）", "data": {"output_path": str(target)}}
-            else:
-                failed.append(f"{pdf.name}: {res.get('msg', '失败')}")
-        if succeeded == 0:
-            return {"status": "error", "msg": f"全部拆分失败：{failed[0] if failed else '未知错误'}"}
-        if failed:
-            return {"status": "partial", "msg": f"批量拆分部分完成：成功 {succeeded}/{len(pdfs)} 个，失败 {len(failed)} 个", "data": {"output_path": str(target)}}
-        return {"status": "success", "msg": f"批量拆分完成：共处理 {succeeded} 个 PDF", "data": {"output_path": str(target)}}
+    try:
+        if not path or not str(path).strip():
+            return {"status": "error", "msg": "请选择要拆分的 PDF 文件或文件夹。"}
+        target = Path(str(path).strip())
+        if target.is_dir():
+            pdfs = sorted(
+                [p for p in target.iterdir() if p.is_file() and p.suffix.lower() == ".pdf" and not p.name.startswith("~$")],
+                key=lambda x: x.name.lower(),
+            )
+            if not pdfs:
+                return {"status": "error", "msg": "文件夹中未找到可拆分的 PDF 文件。"}
+            succeeded = 0
+            failed = []
+            for idx, pdf in enumerate(pdfs, 1):
+                if bridge.is_cancelled():
+                    return {"status": "cancelled", "msg": f"任务已中止（已完成 {succeeded}/{len(pdfs)} 个）", "data": {"output_path": str(target)}}
+                bridge.update_progress(idx - 1, len(pdfs), f"批量拆分 ({idx}/{len(pdfs)}): {pdf.name}")
+                bridge.update_terminal(f"[*] 批量拆分 ({idx}/{len(pdfs)}): {pdf.name}")
+                try:
+                    res = _split_single_pdf(pdf, mode, fixed, parts, start, end, report_page_progress=False)
+                except Exception as file_err:
+                    res = {"status": "error", "msg": str(file_err)}
+                if res.get("status") == "success":
+                    succeeded += 1
+                elif res.get("status") == "cancelled":
+                    return {"status": "cancelled", "msg": f"任务已中止（已完成 {succeeded}/{len(pdfs)} 个）", "data": {"output_path": str(target)}}
+                else:
+                    failed.append(f"{pdf.name}: {res.get('msg', '失败')}")
+                bridge.update_progress(idx, len(pdfs), f"批量拆分已完成 {idx}/{len(pdfs)}")
+            if succeeded == 0:
+                return {"status": "error", "msg": f"全部拆分失败：{failed[0] if failed else '未知错误'}"}
+            if failed:
+                return {"status": "partial", "msg": f"批量拆分部分完成：成功 {succeeded}/{len(pdfs)} 个，失败 {len(failed)} 个", "data": {"output_path": str(target)}}
+            return {"status": "success", "msg": f"批量拆分完成：共处理 {succeeded} 个 PDF", "data": {"output_path": str(target)}}
 
-    if not target.is_file():
-        return {"status": "error", "msg": "选中的 PDF 文件不存在或不是有效文件。"}
-    return _split_single_pdf(target, mode, fixed, parts, start, end)
+        if not target.is_file():
+            return {"status": "error", "msg": "选中的 PDF 文件不存在或不是有效文件。"}
+        return _split_single_pdf(target, mode, fixed, parts, start, end, report_page_progress=True)
+    except Exception as exc:
+        return {"status": "error", "msg": str(exc)}

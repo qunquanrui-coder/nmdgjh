@@ -1,5 +1,27 @@
 # 更新日志
 
+## v2.3.0
+
+- **全新「Obsidian Aurora Glass」界面视觉重构**：
+  - 全量重设计深色（Obsidian Aurora Glass）与浅色（Porcelain Aurora）双色主题，升级通透玻璃质感卡片、微光顶边与对比度层级；同步补齐 `color-scheme`、结果接力下拉菜单与浅色模式加载动画/悬停对比度修复。
+  - 侧边栏与首页快捷入口全面替换为统一线性矢量 SVG 图标，新增 `PDF OCR 增强`「AI 升级」徽标；重构运行概览 Bento 仪表盘、三色顶条 KPI 统计卡片与环境自检条。
+  - 全部 15 个工具页面统一升级为虚线拖拽路径选择区（Dropzone Path Picker）；优化侧边栏 `Ctrl+K` 搜索（支持自动隐藏空分组、修复中文输入法回车误触跳转、支持全局 `Esc` 清空）。
+- **PDF OCR 增强引擎重大升级（免费离线高精度 AI OCR）**：
+  - 默认引擎升级为 **RapidOCR 高精度 AI 引擎（PP-OCRv4 ONNX，Apache 2.0 免费开源、纯本地离线）**，并内置 **OpenCV 模糊扫描件图像增强管线**（可选双三次超分 + 保边双边去噪 + CLAHE 自适应局部对比度拉伸 + 非锐化掩模锐化），大幅提升模糊、发灰、低对比度中文扫描件的识别准确率。
+  - 采用 **PyMuPDF 原版面无损透明文本层（`render_mode=3`）** 写入，完整保留原 PDF 清晰度与矢量内容，精准适配 0°/90°/180°/270° 旋转页面与竖排文字坐标定位。
+  - 前端新增 **双引擎可视化切换卡片**（RapidOCR AI 引擎 / Tesseract 传统引擎）、**图像增强模式分段控制**（智能自适应 / 深度模糊修复 / 极速原图）、**识别清晰度切换**（150 / 220 / 300 DPI）及「跳过已有可搜索文本页面」开关；RapidOCR 不可用时自动安全回退 Tesseract。
+- **全项目 3-Agent 交叉验证深度排错与修复**：
+  - **`core_pdf_cleaner.py`（严重修复）**：修复 90°/180°/270° 旋转 PDF 扫描件在未旋转坐标系绘制白边遮罩导致误遮正文内容的严重缺陷，引入 `page.wrap_contents()` 与 `page.derotation_matrix` 精确坐标逆变换。
+  - **`core_blank_page.py`（严重修复）**：修复 Word 中分节符（`^b`）因文本同为 `\x0c` 被误判为手动分页符并误删破坏版式的问题；修复 Windows 下 Word 独占文件锁导致先打开再备份失败的问题（改为打开前预备份，无改动自动清理未用备份）；补齐加密 PDF 预检与不可删末尾空白页复核。
+  - **`core_ocr.py`**：修复旋转页与竖排文本层坐标偏移、空白页误触发二次增强、`hidden_subprocess_windows` 全局 `Popen` 补丁误拦截资源管理器及线程安全/取消竞态、`_ensure_tessdata_ready` 锁保护、`*_可搜索__tmp__*` 过滤与批处理进度条跳变。
+  - **`core_invoice.py`**：修复 `get_standard_rate` 中 `endswith("13")` 被 `val % 10 == 3` 遮蔽成死代码导致 `113%` 等粘连税率误判为 `3%` 的 Bug，并补充 `9%` 尾数兜底。
+  - **`core_pdf_replace.py`**：通过 Pillow + `ImageOps.exif_transpose` 统一处理图片替换，修复 `.webp` 报 `FzErrorFormat` 崩溃与手机拍照 EXIF 旋转横置问题；修复异常时 `target_doc` 句柄泄漏、补齐加密/空页校验并统一输出路径契约。
+  - **`core_img2pdf.py`**：为 `img2pdf.convert` 增加 `rotation=img2pdf.Rotation.ifvalid` 修复 EXIF 方向为 0/非法时崩溃问题；支持多页 TIFF 全页转换、`PA` 透明模式补白、单图级取消检查与目录级容错。
+  - **`core_unlock.py` & `core_compress.py`**：补齐解密结果及 Word 无图无损压缩分支的 `output_path` 返回契约（恢复「打开输出位置」与「一键接力」功能）；修复权限加密 PDF 忽略用户提供口令的问题；隔离解密临时目录防止中止残留；修复压缩中止返回 `error` 而非 `cancelled` 及 `.docx` 相对媒体路径归一化问题。
+  - **`core_diff.py`**：自动清洗 Word/Excel 文本中的 XML 非法控制字符（如 `\x0b` 软回车）防止导出报告报 `IllegalCharacterError`；安全跳过 Excel 图表工作表（`Chartsheet`）；修复 `True == 1` 布尔与数值变更漏报、`DataTableFormula` 误报及 Word 插入/删除倒置区间显示。
+  - **`core_word_split.py` / `core_word2pdf.py` / `core_word_merge.py` / `core_split.py` / `core_pdf2img.py` / `core_pdf2word.py`**：补齐 Word 拆分打开空密码参数防 COM 弹窗死锁、继承样式 `w:outlineLvl` 解析与 Word 全局选项还原；修复单文件 `.doc` 转 PDF 被文件夹复选框拦截、相对路径导出偏差与 COM 崩溃自恢复；补齐多模块批量容错、加密/空页校验与进度条防踩踏。
+  - **`bridge.py` / `app_api.py` / `main.py` / 前端状态与打包**：修复 `register_process` 取消竞态与窗口关闭未清空句柄、修复含逗号路径 `explorer /select` 失效与解锁锁内 UI 回调；加固 `localStorage` 偏好校验、清空/异步防串台、多文件拖放填槽；补齐 `build_modern.py` 的 `rapidocr_onnxruntime` / `onnxruntime` / `pikepdf` / `shapely` / `pyclipper` 打包收集并校准 `requirements.txt` 依赖版本区间。
+
 ## v2.2.1
 
 - **独立深度审计与安全加固修复**：

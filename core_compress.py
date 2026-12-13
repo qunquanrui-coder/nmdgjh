@@ -348,9 +348,12 @@ def _extract_docx_image_display_inches(item_data: Dict[str, bytes]) -> Dict[str,
             target = rel.attrib.get("Target", "")
             if not rid or not target:
                 continue
-            norm_target = target.replace("\\", "/").lstrip("/")
-            if not norm_target.startswith("word/"):
-                norm_target = f"word/{norm_target}"
+            import posixpath
+            norm_target = target.replace("\\", "/")
+            if norm_target.startswith("/"):
+                norm_target = posixpath.normpath(norm_target).lstrip("/")
+            else:
+                norm_target = posixpath.normpath(f"word/{norm_target}").lstrip("/")
             rid_to_media[rid] = norm_target
     except Exception:
         return {}
@@ -853,6 +856,8 @@ def _smart_compress_pdf_pass(
                 lo, hi = best_plan["pressure"], 1.0
                 refined = None
                 for _ in range(4):
+                    if not ui_alive():
+                        return []
                     mp = (lo + hi) / 2.0
                     esz, repl, tr = eval_pressure(mp)
                     refined = {"pressure": mp, "est_size": esz, "replacements": repl, "tier_replaced": tr}
@@ -869,6 +874,8 @@ def _smart_compress_pdf_pass(
                 lo, hi = 0.02, best_plan["pressure"]
                 refined = None
                 for _ in range(4):
+                    if not ui_alive():
+                        return []
                     mp = (lo + hi) / 2.0
                     esz, repl, tr = eval_pressure(mp)
                     refined = {"pressure": mp, "est_size": esz, "replacements": repl, "tier_replaced": tr}
@@ -941,7 +948,7 @@ def _smart_compress_docx(
                 zout.writestr(item, item_data[item.filename])
         final = original_input.parent / f"{original_input.stem}_compressed.docx"
         final = _copy_to_unique_output(out_t, final)
-        return {"status": "success", "msg": f"压缩完成：{final.name}"}
+        return {"status": "success", "msg": f"压缩完成：{final.name}", "data": {"output_path": str(final)}}
 
     safe_update_terminal(
         f"[*] Word 清晰度预检完成：共 {len(media_profiles)} 张图片"
@@ -1284,6 +1291,8 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                         tmp_dir=tmp_dir,
                         fmt_sz=fmt_sz,
                     )
+                    if not ui_alive():
+                        return {"status": "cancelled", "msg": "任务已由用户中止。"}
                     candidates.extend(smart_candidates)
 
                 smart_best, _ = choose_best_candidate(
@@ -1320,7 +1329,7 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
 
                         for i in range(max_iters):
                             if not ui_alive():
-                                return {"status": "error", "msg": "UI 已关闭，操作终止。"}
+                                return {"status": "cancelled", "msg": "任务已由用户中止。"}
 
                             dpi = dpis[i] if i < len(dpis) else dpis[-1]
                             bridge.update_progress(55 + int((i + 1) * 40 / max_iters), 100, f"Ghostscript 第 {i+1}/{max_iters} 轮 (DPI={dpi})")
@@ -1451,7 +1460,7 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
 
                 for i in range(5):
                     if not ui_alive():
-                        return {"status": "error", "msg": "UI 已关闭，操作终止。"}
+                        return {"status": "cancelled", "msg": "任务已由用户中止。"}
 
                     if last_size > 0:
                         ratio = target_b / last_size

@@ -203,6 +203,11 @@ def process_pdf_core(pdf_path: Path) -> Tuple[str, List[int]]:
         except Exception:
             return "文件受损/加密", []
 
+        if getattr(doc, "needs_pass", False):
+            doc.close()
+            doc = None
+            return "文件受损/加密", []
+
         total_pages = len(doc)
         keep_indices: List[int] = []
         deleted_pages: List[int] = []
@@ -323,16 +328,23 @@ def detect_layout_blank_reason(doc, page_range, page_text: str) -> str:
     """
     仅识别造成空白页的版式控制原因。
     自动处理只允许“手动分页符”。
+    注意：Word 中手动分页符 (^m) 与分节符 (^b) 的文本字符同为 chr(12) (\x0c)，
+    必须先用 Find 排除分节符 / 分栏符 / 奇偶页分节，绝不能仅凭 \x0c 判定为手动分页符。
     """
-    prev_char = get_prev_char(doc, page_range.Start)
+    prev_rng = None
+    prev_char = ""
+    if page_range.Start > 0:
+        try:
+            prev_rng = doc.Range(page_range.Start - 1, page_range.Start)
+            prev_char = prev_rng.Text or ""
+        except Exception:
+            prev_rng = None
+            prev_char = ""
 
-    if word_range_find(page_range, "^m") or prev_char == "\x0c" or chr(12) in (page_text or ""):
-        return "manual_page_break"
-
-    if word_range_find(page_range, "^b") or prev_char == "\x0f":
+    if word_range_find(page_range, "^b") or (prev_rng is not None and word_range_find(prev_rng, "^b")) or prev_char == "\x0f":
         return "section_break"
 
-    if word_range_find(page_range, "^n") or prev_char == "\x0e":
+    if word_range_find(page_range, "^n") or (prev_rng is not None and word_range_find(prev_rng, "^n")) or prev_char == "\x0e":
         return "column_break"
 
     try:
@@ -342,6 +354,9 @@ def detect_layout_blank_reason(doc, page_range, page_text: str) -> str:
                 return "odd_even_section_break"
     except Exception:
         pass
+
+    if word_range_find(page_range, "^m") or (prev_rng is not None and word_range_find(prev_rng, "^m")):
+        return "manual_page_break"
 
     return ""
 
@@ -371,14 +386,14 @@ def fix_manual_layout_blank_page(doc, page_range) -> Tuple[bool, str]:
     """
     只处理更安全的“手动分页符”空白页：
     - 删除页内 ^m
-    - 或删除页首前一个 \x0c
+    - 仅当页首前一个字符经 Find 确认为 ^m 且非 ^b 时才删除，严禁误删分节符
     """
     deleted = delete_manual_page_breaks_in_range(page_range)
 
     try:
         if page_range.Start > 0:
             prev_rng = doc.Range(page_range.Start - 1, page_range.Start)
-            if prev_rng.Text == "\x0c":
+            if word_range_find(prev_rng, "^m") and not word_range_find(prev_rng, "^b"):
                 prev_rng.Delete()
                 deleted += 1
     except Exception:
@@ -435,6 +450,7 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
 
     backup_done = False
     backup_path: Optional[Path] = None
+    doc_modified = False
 
     def ensure_backup() -> bool:
         nonlocal backup_done, backup_path
@@ -450,6 +466,11 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
         return True
 
     try:
+        # Windows 上 Microsoft Word 以可写方式打开文档后会独占文件锁，
+        # 必须在 Documents.Open 之前预创建独立备份；若最终未做修改则在 finally 中清理未用备份。
+        if not ensure_backup():
+            return "备份失败，已跳过", []
+
         safe_update_terminal(f"[*] [{word_path.name}] 启动 Word 引擎...")
         word = win32com.client.DispatchEx("Word.Application")
         word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
@@ -565,10 +586,21 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
                 return "备份失败，已跳过", []
 
             try:
+                prev_end = page_range.End
                 page_range.Delete()
-                deleted_pages.append(i)
-                needs_repaginate = True
-                safe_update_terminal(f"[*] [{word_path.name}] 已删除纯空白页: 第 {i} 页")
+                try:
+                    doc.Repaginate()
+                    after_total = max(1, int(doc.ComputeStatistics(2)))
+                except Exception:
+                    after_total = current_total
+                actually_changed = (after_total < current_total) or (page_range.End < prev_end)
+                if actually_changed:
+                    deleted_pages.append(i)
+                    current_total = after_total
+                    needs_repaginate = False
+                    safe_update_terminal(f"[*] [{word_path.name}] 已删除纯空白页: 第 {i} 页")
+                else:
+                    safe_update_terminal(f"[*] [{word_path.name}] 第 {i} 页为 Word 不可删末尾段落标记，已保留")
             except Exception as e:
                 safe_update_terminal(f"⚠️ [{word_path.name}] 第 {i} 页删除失败，跳过: {e}")
 
@@ -581,6 +613,7 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
             safe_update_terminal(f"[*] [{word_path.name}] 正在保存清理结果...")
             doc.Repaginate()
             doc.Save()
+            doc_modified = True
 
             parts = []
             if deleted_pages:
@@ -626,6 +659,12 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
                 word.Quit()
         except Exception:
             pass
+
+        if (not doc_modified) and backup_path is not None and backup_path.exists():
+            try:
+                backup_path.unlink()
+            except Exception:
+                pass
 
 
 # =========================
