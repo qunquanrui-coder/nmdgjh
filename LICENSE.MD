@@ -1,4 +1,4 @@
-# 泉泉的百宝箱源码授权说明（LICENSE）
+# 泉墨工坊（QuanMoDoc，原名「泉泉的百宝箱」）源码授权说明（LICENSE）
 
 Copyright (c) 2026 qunquanrui-coder
 

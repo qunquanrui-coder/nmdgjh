@@ -4,8 +4,8 @@ build_modern.py
 pywebview 版稳定打包脚本（Windows / Python 3.10）
 
 目标：
-1. 固定输出 dist/QuanQuanTreasureBox/QuanQuanTreasureBox.exe
-2. 物理复制 web 前端资源到 dist/QuanQuanTreasureBox/web
+1. 固定输出 dist/QuanMoDoc/QuanMoDoc.exe
+2. 物理复制 web 前端资源到 dist/QuanMoDoc/web
 3. 自动补充 pywin32 DLL
 4. 打包后物理复制 Ghostscript / runtime / poppler_bin
 5. 尽量避免把 Qt / GTK / CEF 等不需要的 pywebview 后端打进来
@@ -47,12 +47,12 @@ if sys.platform == "win32":
 
 ROOT = Path(__file__).resolve().parent
 ENTRY = ROOT / "main.py"
-APP_NAME = "QuanQuanTreasureBox"
-APP_DISPLAY_NAME = "泉泉的百宝箱"
-APP_DESCRIPTION = "泉泉的百宝箱 - 本地桌面文档工具箱"
+APP_NAME = "QuanMoDoc"
+APP_DISPLAY_NAME = "泉墨工坊"
+APP_DESCRIPTION = "泉墨工坊 - 本地桌面文档工具箱"
 APP_COMPANY = "qunquanrui-coder"
 APP_COPYRIGHT = "Copyright (c) 2026 qunquanrui-coder. All rights reserved."
-APP_VERSION = os.environ.get("APP_VERSION", "2.3.0")
+APP_VERSION = os.environ.get("APP_VERSION", "2.3.1")
 
 DIST_DIR = ROOT / "dist"
 BUILD_DIR = ROOT / "build"
@@ -60,7 +60,7 @@ SPEC_DIR = ROOT / "build_spec"
 VERSION_FILE = SPEC_DIR / "version_info.txt"
 
 WEB_DIR = ROOT / "web"
-ICON_FILE = ROOT / "toolbox_icon_clean.ico"
+ICON_FILE = ROOT / "quanmodoc_icon.ico"
 
 RUNTIME_DIRS = [
     ROOT / "Ghostscript",

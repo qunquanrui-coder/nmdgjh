@@ -1,5 +1,13 @@
 # 更新日志
 
+## v2.3.1
+
+- **全新品牌与桌面图标升级**：
+  - 软件正式更名为 **泉墨工坊（QuanMoDoc）**，Windows 打包产物统一为 `QuanMoDoc.exe`（兼容原「泉泉的百宝箱」全部功能与配置）。
+  - 定制「Obsidian Aurora Glass」风格多分辨率透明矢量质感桌面图标（[quanmodoc_icon.ico](quanmodoc_icon.ico)，内置 16×16 至 256×256 全套 7 档高清图层），同步应用于桌面窗口、任务栏、侧边栏品牌徽标与 GitHub 项目展示。
+- **GitHub 自述文件全面焕新**：
+  - 重写 [README.md](README.md)，新增品牌头图、界面视觉预览、15 项工具能力矩阵、双引擎 AI OCR 与智能清晰度压缩特性说明及开发测试指南。
+
 ## v2.3.0
 
 - **全新「Obsidian Aurora Glass」界面视觉重构**：

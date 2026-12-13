@@ -120,7 +120,7 @@ def start_app() -> None:
     api = app_api.AppApi()
 
     window = webview.create_window(
-        title="泉泉的百宝箱",
+        title="泉墨工坊 · QuanMoDoc",
         url=str(INDEX_FILE.resolve()),
         js_api=api,
         width=1280,

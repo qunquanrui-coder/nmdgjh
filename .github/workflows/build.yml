@@ -20,8 +20,8 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"
-      APP_NAME: QuanQuanTreasureBox
-      APP_DISPLAY_NAME: 泉泉的百宝箱
+      APP_NAME: QuanMoDoc
+      APP_DISPLAY_NAME: 泉墨工坊
 
     steps:
       - name: Checkout code

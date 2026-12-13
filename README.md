@@ -1,141 +1,188 @@
-# 泉泉的百宝箱
+<div align="center">
+  <img src="docs/assets/logo.png" alt="泉墨工坊 QuanMoDoc Logo" width="112" height="112" />
 
-一个面向 Windows 办公场景的本地桌面文档工具箱，聚焦 PDF、Word、Excel、OCR、发票整理与批量文档处理。
+  <h1>泉墨工坊 · QuanMoDoc</h1>
+  <p><strong>面向 Windows 办公场景的本地桌面文档处理工坊</strong>（原名「泉泉的百宝箱」）</p>
 
-项目采用 **Python + pywebview + 本地 Web 前端** 架构：前端负责交互，Python 后端负责调用 PDF、Office、OCR、图像处理等本地能力，适合在内网、离线或不方便上传文件的办公环境中使用。
+  <p>
+    <img src="https://img.shields.io/badge/Version-v2.3.1-0ea5e9?style=flat-square" alt="Version v2.3.1" />
+    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-14b8a6?style=flat-square" alt="Windows 10/11 x64" />
+    <img src="https://img.shields.io/badge/Python-3.10%2B-3b82f6?style=flat-square" alt="Python 3.10+" />
+    <img src="https://img.shields.io/badge/OCR-RapidOCR%20AI%20%2B%20Tesseract-10b981?style=flat-square" alt="RapidOCR AI + Tesseract" />
+    <img src="https://img.shields.io/badge/Tests-80%20Passed-22c55e?style=flat-square" alt="80 Tests Passed" />
+    <img src="https://img.shields.io/badge/Privacy-100%25%20本地离线-6366f1?style=flat-square" alt="100% Offline" />
+  </p>
 
-## 主要功能
+  <p>
+    集成 <strong>PDF、Word、Excel、AI OCR、图像处理与发票台账提取</strong> 共 15 项高频办公工具。<br />
+    全流程本地离线运行，零云端上传，内置防覆盖安全输出与实时日志追踪，专为政企、财务、法务及内网办公环境打造。
+  </p>
+</div>
 
-- PDF 提取 Word：支持可编辑模式和纯图固化模式，支持单文件与文件夹批量处理
-- Word / PDF 空白页清理：尽量保守处理，降低误删风险，修改前自动创建 `.blankbak` 备份
-- 扫描件去黑边：识别有效内容区域并覆盖边缘黑边
-- PDF 换页：指定页码后用图片、图片文件夹或 PDF 页面替换，支持文件名识别页码、文件夹批量处理和单模板多替换文件批量生成
-- PDF 精准拆分：支持单文件与文件夹批量定长拆分、平均拆分和指定页码范围提取
-- Word 目录拆解：按大纲标题级别拆分成多个 Word 文档，每次拆解独立建目录保护历史结果
-- Word 批量合并：自然排序合并，采用无剪贴板原生 `InsertFile` 写入并自动插入标题和分页
-- PDF 权限解密：移除打印、复制、编辑等限制，支持单文件与文件夹批量清洗
-- 文档压缩：支持单文件与文件夹批量处理、手动设定目标大小与按图片清晰度智能分级压缩（高清多压、低清保护）
-- PDF OCR 增强：基于 OCRmyPDF 生成可搜索 PDF，批量模式自动跳过已识别文件
-- 图像转 PDF：支持 JPG、PNG、BMP、WebP、TIFF，自然排序合并，透明图自动补白并校正 EXIF 方向
-- Word / Excel 转 PDF：调用 Office 原生导出能力
-- PDF 转图片：支持单文件与文件夹批量渲染输出 JPG
-- 发票自动提取：提取发票信息并汇总为 Excel
-- 文档差异比对：支持 Word 段落与合并表格去重对比、Excel 数值与公式对比
-- 生产力增强：深色/浅色双主题、侧边栏 `Ctrl+K` 搜索、拖放文件导入、文档信息秒览、实时进度条与中途停止、结果一键打开及接力流转至下一个工具
+---
 
-## 运行环境
+## 界面预览
 
+采用全新 **Obsidian Aurora Glass**（深色）与 **Porcelain Aurora**（浅色）双色桌面设计，搭配 Bento 运行概览、矢量线性图标、虚线拖放路径区与底部实时引擎终端：
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/preview_dashboard.jpg" alt="运行概览工作台" />
+      <p align="center"><sub>运行概览工作台：环境自检、高频快捷入口与实时日志</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/preview_ocr.jpg" alt="PDF OCR 增强双引擎面板" />
+      <p align="center"><sub>PDF OCR 增强：RapidOCR AI 双引擎切换与模糊扫描件增强</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 核心亮点
+
+- **双引擎离线 AI OCR（模糊扫描件专项增强）**
+  - 默认内置 **RapidOCR 高精度 AI 引擎（PP-OCRv4 ONNX，纯本地离线）**，结合 **OpenCV 模糊增强管线**（可选双三次超分 + 保边双边去噪 + CLAHE 自适应局部对比度拉伸 + 非锐化掩模锐化），大幅提升发灰、低对比度及模糊中文扫描件的识别准确率。
+  - 基于 **PyMuPDF `render_mode=3` 无损透明文本层** 写入，完整保留原 PDF 清晰度与矢量排版，精准适配 0°/90°/180°/270° 旋转页与竖排文本；同时保留 **Tesseract (OCRmyPDF)** 作为可切换/自动回退引擎。
+- **按图片清晰度智能分级压缩**
+  - 自动分析 PDF / Word 内每张图片的视觉锐度（Laplacian + Tenengrad）、有效 DPI 与字节密度，自动区分「高清冗余」「普通」「低清保护」三级：高清大图重点瘦身，模糊/低清扫描图重点保护，并具备防膨胀机制。
+- **原文件绝对安全防护**
+  - 全部导出、转换、合并、换页、拆分操作均经由 [`safe_output.py`](safe_output.py) 先写临时文件再原子发布，绝不覆盖用户同名原文件；空白页清理在打开文档前自动创建独立 `.blankbak` 备份，失败自动中止。
+- **高效工作台交互体验**
+  - 支持深色/浅色双主题记忆、侧边栏 `Ctrl + K` 快捷搜索、原生文件/文件夹拖放导入（支持双文件智能填槽）、文档元数据秒览（页数/大小/加密状态）、实时进度条与一键安全中止、结果横幅一键打开及**接力流转至下一个工具**。
+
+---
+
+## 15 项办公工具全览
+
+### 文档处理（9 项）
+
+| 工具 | 支持格式 | 核心能力 |
+| :--- | :--- | :--- |
+| **PDF 提取 Word** | `.pdf`（单文件 / 文件夹） | 支持「可编辑排版还原」与「纯图防串行高保真」双模式，自由设定 DPI |
+| **空白页智能清理** | `.doc` / `.docx` / `.pdf`（支持递归） | 保守判空、严格保护分节符/奇偶页/含对象页面，修改前自动创建 `.blankbak` 独立备份 |
+| **扫描件去黑边** | `.pdf`（单文件 / 文件夹） | OpenCV 灰度轮廓分析精准去黑边，完整兼容旋转页面，边界不确定时自动保留原页 |
+| **PDF 精准换页** | `.pdf` + 图片（含 WebP）/ PDF | 支持页码范围、文件名自动映射页码、单模板多版本批量生成；自动保留书签与跨页链接 |
+| **PDF 精准拆分** | `.pdf`（单文件 / 文件夹） | 五级容错打开策略，支持定长拆分、平均拆分与指定页码范围提取，独立目录输出 |
+| **Word 目录拆解** | `.doc` / `.docx` | 极速扫描大纲标题层级（支持自定义继承样式）并推荐最佳级别，无损保留字体表格样式 |
+| **Word 批量合并** | `.doc` / `.docx` 文件夹 | 自然数字排序合并，原生无剪贴板 `InsertFile` 写入，自动插入一级标题与分页符，禁用宏 |
+| **PDF 权限解密** | `.pdf`（单文件 / 文件夹） | 独立子进程隔离执行，解除打印/复制/编辑限制，支持安全/快速双模式及打开/权限密码 |
+| **文档极限瘦身** | `.pdf` / `.doc` / `.docx`（支持批量） | 手动设定目标大小（MB / KB），智能清晰度分级压缩 + Ghostscript 兜底，自动防膨胀 |
+
+### 转换与识别（6 项）
+
+| 工具 | 支持格式 | 核心能力 |
+| :--- | :--- | :--- |
+| **PDF OCR 增强** | `.pdf`（单文件 / 文件夹） | **RapidOCR AI (PP-OCRv4)** + **OpenCV 模糊增强** + **Tesseract** 双引擎，无损生成双层可搜索 PDF，自动跳过已识别文件 |
+| **图像转 PDF** | JPG / PNG / BMP / WebP / 多页 TIFF | 自然排序无损合并，自动校正 EXIF 方向，RGBA/LA/PA/调色板透明图自动补白底 |
+| **Office 转 PDF** | `.doc` / `.docx` / `.xls` / `.xlsx` | 调用本地 Office 原生引擎批量导出，自动更新目录并保留标题书签，支持 PDF/A 归档与 COM 异常自恢复 |
+| **PDF 转图片** | `.pdf`（单文件 / 文件夹） | 遵循 CropBox 裁剪框与旋转角度精准渲染高清 JPG，写入真实 DPI 元数据 |
+| **发票自动提取** | 电子发票 PDF / 扫描件 / 图片 | 自动解析电子票并回退 RapidOCR 识别扫描件，支持红字负发票、税率智能校验与去重，汇总为规范 Excel |
+| **文档差异比对** | `.docx` / `.xlsx` | Word 段落与合并表格去重比对、Excel 数值（区分布尔/整数）与公式文本比对，自动清洗非法控制字符并生成高亮报告 |
+
+---
+
+## 快速开始
+
+### 方式一：下载开箱即用版（推荐）
+
+普通用户可直接前往 [Releases](https://github.com/qunquanrui-coder/nmdgjh/releases) 下载最新 Windows x64 压缩包，解压后双击运行 **`QuanMoDoc.exe`** 即可使用，无需配置 Python 环境。
+
+### 方式二：源码运行
+
+**运行环境要求**：
 - Windows 10 / 11 x64
-- Python 3.10
-- Microsoft Office（部分 Word / Excel 功能需要）
-- Tesseract、Ghostscript、Poppler 等运行时资源
-
-仓库中已包含打包所需的 `Ghostscript/`、`runtime/`、`poppler_bin/` 和 `web/` 目录，`build_modern.py` 会在打包时同步这些资源。
-
-## 下载与启动
-
-普通用户建议直接在 [Releases](https://github.com/qunquanrui-coder/nmdgjh/releases) 下载最新 Windows 压缩包，解压后运行 `QuanQuanTreasureBox.exe`。
-
-源码运行时，先安装 Python 依赖：
-
+- Python 3.10 或 3.11
+- Microsoft Office（仅 Word / Excel 原生 COM 相关功能需要）
+- 仓库已内置 `Ghostscript/`、`poppler_bin/`、`runtime/Tesseract/` 运行时资源
 
 ```bash
+# 1. 克隆仓库
+git clone https://github.com/qunquanrui-coder/nmdgjh.git
+cd nmdgjh
+
+# 2. 安装 Python 依赖
 pip install -r requirements.txt
-```
 
-启动桌面程序：
-
-```bash
+# 3. 启动桌面程序
 python main.py
 ```
 
-程序会创建 pywebview 桌面窗口，并加载 `web/index.html` 作为主界面。运行日志会自动写入 `logs/app.log`，未捕获崩溃异常会追加记录至 `crash_log.txt`。
+运行日志自动写入 `logs/app.log`（5MB 自动轮转），未捕获崩溃信息追加记录至 `crash_log.txt`。
 
-## 开发与测试
+---
 
-项目包含完整的回归单元测试套件（位于 `tests/` 目录），覆盖输入路径防护、输出文件防覆盖保护、PDF 导出/拆分/换页/解密安全、发票提取与文档比对等核心场景。
+## 测试与打包
 
-在项目根目录下运行测试：
+### 运行自动化回归测试
+
+项目内置 **80 项自动化单元测试**（位于 `tests/` 目录），全面覆盖 RapidOCR 模糊识别/旋转页定位、输入路径安全、输出防覆盖保护、旋转去黑边、空白页分节保护、PDF 拆分/换页/解密/压缩、发票提取、差异比对及打包校验：
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-### 架构与开发约定
-
-1. **前后端桥接 (`bridge.py` & `app_api.py`)**：
-   - 各核心模块通过 `@bridge.expose` 装饰器注册可被前端调用的函数。
-   - 前端通过 `invoke(funcName, ...args)` 统一经由 `AppApi.invoke` 分发，除 `ask_file` / `ask_folder` 外均统一返回 `{"status": "success|error|partial", "msg": "...", "data": ...}`。
-   - 涉及 `win32com`（Word / Excel）的任务在 `app_api.py` 的 `COM_TASKS` 中声明，自动通过全局互斥锁 `_com_lock` 串行化并管理 `CoInitialize` / `CoUninitialize`。
-2. **输出文件安全 (`safe_output.py`)**：
-   - 所有导出、转换、汇总、换页和拆分操作，均应先写入临时目录/临时文件，再通过 `publish_output`、`new_output_file` 或 `new_output_directory` 发布，严禁直接覆盖用户已有同名文件或留下残损半成品文件。
-3. **日志与状态反馈**：
-   - 核心模块调用 `bridge.update_terminal(msg)` 时，消息会同时推送至前端实时终端面板并持久化到 `logs/app.log`。
-   - 耗时超过数秒的任务应启动后台 daemon 心跳线程，定期输出进度与耗时。
-
-## 打包
-
-项目提供 Windows 打包脚本：
+### 打包 Windows 独立发布包
 
 ```bash
 python build_modern.py
 ```
 
-打包脚本会清理旧构建产物，调用 PyInstaller，复制前端资源和运行时目录，并校验 `dist/QuanQuanTreasureBox/QuanQuanTreasureBox.exe` 及关键资源是否完整（若已存在上一版构建，会自动备份为 `QuanQuanTreasureBox_previous`）。
-
-打包结果默认位于：
+打包脚本将通过 PyInstaller 构建独立目录，同步前端资源与全部本地运行时（`Ghostscript/`、`runtime/`、`poppler_bin/` 及 `rapidocr_onnxruntime` / `onnxruntime` 模型与依赖），校验完整性后发布至 `dist/QuanMoDoc/`（若存在旧版构建将自动备份为 `QuanMoDoc_previous`）：
 
 ```text
 dist/
-└─ QuanQuanTreasureBox/
-   ├─ QuanQuanTreasureBox.exe
+└─ QuanMoDoc/
+   ├─ QuanMoDoc.exe
    ├─ web/
    ├─ Ghostscript/
    ├─ runtime/
    └─ poppler_bin/
 ```
 
-## 项目结构
+---
+
+## 项目架构
 
 ```text
 nmdgjh/
-├─ .github/workflows/      # GitHub Actions 打包流程
-├─ Ghostscript/            # Ghostscript 运行时
-├─ poppler_bin/            # Poppler 运行时
-├─ runtime/                # Tesseract 等运行时
-├─ tests/                  # 自动化回归测试套件
-├─ web/                    # 本地前端页面
-├─ app_api.py              # pywebview API 路由与 COM 线程守卫
-├─ bridge.py               # 前后端桥接与日志同步辅助层
-├─ safe_output.py          # 非覆盖式安全文件/目录输出辅助模块
-├─ main.py                 # 程序入口与全局日志配置
-├─ build_modern.py         # PyInstaller 打包脚本
-├─ core_*.py               # 各业务功能模块
-├─ requirements.txt        # Python 依赖
-├─ CHANGELOG.md            # 更新日志
+├─ .github/workflows/      # GitHub Actions 自动测试、打包与 Release 流程
+├─ docs/assets/            # 品牌图标与界面预览图
+├─ Ghostscript/            # 内置 Ghostscript 运行时
+├─ poppler_bin/            # 内置 Poppler 运行时
+├─ runtime/                # 内置 Tesseract 及中英文语言包
+├─ tests/                  # 80 项自动化回归测试套件
+├─ web/                    # 本地桌面前端（Obsidian Aurora Glass 界面与交互）
+├─ main.py                 # pywebview 桌面入口、拖拽绑定与全局异常日志
+├─ app_api.py              # API 路由、模块按需懒加载、COM 互斥锁与环境自检
+├─ bridge.py               # 前后端双向桥接、取消信号与子进程托管
+├─ safe_output.py          # 非覆盖式原子输出与独立目录辅助层
+├─ build_modern.py         # PyInstaller Windows 一键打包脚本
+├─ core_*.py               # 15 个独立业务功能核心模块
+├─ quanmodoc_icon.ico      # 泉墨工坊多分辨率高清应用图标
+├─ requirements.txt        # Python 依赖清单
+├─ CHANGELOG.md            # 版本更新日志
 ├─ LICENSE.MD              # 源码授权说明
 ├─ README_LICENSE.md       # 授权摘要
-└─ EULA.md                 # 发布版程序使用条款
+└─ EULA.md                 # 官方发布版最终用户许可协议
 ```
 
-## 技术栈
+### 技术栈
 
-- 桌面层：pywebview、tkinter
-- PDF：PyMuPDF、pypdf、pikepdf、pdfplumber、pdf2docx、img2pdf
-- Office：pywin32、comtypes、python-docx、openpyxl、pandas
-- OCR / 图像：OCRmyPDF、Tesseract、RapidOCR、OpenCV、Pillow、NumPy
-- 打包：PyInstaller、GitHub Actions
+- **桌面与前端**：`pywebview`、HTML5 / CSS3（Obsidian Aurora Glass）、原生 ES6 JavaScript
+- **PDF 引擎**：`PyMuPDF (fitz)`、`pypdf`、`pikepdf`、`pdfplumber`、`pdf2docx`、`img2pdf`
+- **Office 自动化**：`pywin32`、`comtypes`、`python-docx`、`openpyxl`、`pandas`
+- **AI OCR 与图像处理**：`RapidOCR (ONNX Runtime / PP-OCRv4)`、`OCRmyPDF`、`Tesseract`、`OpenCV`、`Pillow`、`NumPy`
+- **工程化与打包**：`PyInstaller`、`unittest`、`GitHub Actions`
 
-## 使用说明
-
-本项目偏向本地办公生产力工具，核心目标是稳定处理常见文档任务。涉及重要文件时，建议先备份原文件再执行批量处理。
-
-部分功能强依赖本机 Office COM 环境，不适合直接在 macOS / Linux 上运行。
+---
 
 ## 授权说明
 
-本仓库源代码未采用开源许可证授权，公开可见不代表开放复制、修改、分发、再许可、销售或派生开发权利。
+> 公开仓库 **不等于** 开源授权，请在使用前仔细阅读相关条款。
 
-作者官方发布的打包程序可按 `EULA.md` 免费下载安装和使用。源代码授权、商业使用、组织部署、再分发、白标 / OEM 或二次开发合作，请先获得作者书面许可。
-
-第三方组件仍分别适用其各自许可证与使用条款。
+- 本仓库源代码未采用开源许可证授权，详见 [`LICENSE.MD`](LICENSE.MD) 与 [`README_LICENSE.md`](README_LICENSE.md)。
+- 作者官方发布的打包程序（`QuanMoDoc.exe` 等）可按 [`EULA.md`](EULA.md) 免费下载安装并用于个人及组织内部合法办公使用。
+- 如需源码授权、商业使用、二次分发、白标 / OEM 或定制开发合作，请先联系作者获取书面许可。
+- 本项目包含或调用的第三方组件（如 RapidOCR、Tesseract、PyMuPDF、Ghostscript 等）仍分别适用其各自开源许可证与使用条款。
