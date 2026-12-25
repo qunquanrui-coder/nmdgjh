@@ -63,7 +63,8 @@ jobs:
           if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
             $rawVersion = $refName.TrimStart("v")
           } else {
-            $rawVersion = "2.4.${{ github.run_number }}"
+            $baseVersion = (python -c "import build_modern; print(build_modern.APP_VERSION)").Trim()
+            $rawVersion = "$baseVersion.${{ github.run_number }}"
           }
           $version = python -c "import build_modern; print(build_modern.format_version_tuple(build_modern.normalize_version('$rawVersion')))"
           $version = $version.Trim()

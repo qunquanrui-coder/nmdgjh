@@ -3,6 +3,7 @@
 import io
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -665,6 +666,358 @@ class V240FeaturesTests(unittest.TestCase):
         self.assertNotIn("rapidocr.__version__", wf)
         self.assertIn("importlib.metadata.version('rapidocr')", wf)
         self.assertIn("$PSNativeCommandUseErrorActionPreference = $true", wf)
+
+    # ---------- 11. v2.4.1 专项回归（文件过滤器、WebView2 拖拽直连、流水线转图/合PDF） ----------
+    def test_all_webview_file_filters_pass_pywebview_parse_file_type(self):
+        from webview.util import parse_file_type
+
+        self.assertGreaterEqual(len(app_api._FILE_FILTERS), 8)
+        for name, spec in app_api._FILE_FILTERS.items():
+            for ft in spec["webview"]:
+                desc, exts = parse_file_type(ft)
+                self.assertTrue(desc, f"Filter {name!r} empty description for {ft!r}")
+                self.assertTrue(exts, f"Filter {name!r} empty extensions for {ft!r}")
+
+    def test_ask_files_and_ask_file_retry_without_filter_on_value_error(self):
+        calls = []
+
+        class _FakeWindow:
+            def create_file_dialog(self, mode, **kwargs):
+                calls.append(dict(kwargs))
+                if "file_types" in kwargs:
+                    raise ValueError("bad filter")
+                return ("C:/fake/doc1.docx", "C:/fake/doc2.pdf")
+
+        with mock.patch.object(bridge, "get_window", return_value=_FakeWindow()), \
+             mock.patch.object(app_api, "_remember_path_dir"):
+            files = app_api.ask_files("pipeline")
+            self.assertEqual(files, ["C:/fake/doc1.docx", "C:/fake/doc2.pdf"])
+            self.assertEqual(len(calls), 2)
+            self.assertIn("file_types", calls[0])
+            self.assertNotIn("file_types", calls[1])
+
+            calls.clear()
+            single = app_api.ask_file("word_pdf")
+            self.assertEqual(single, "C:/fake/doc1.docx")
+            self.assertEqual(len(calls), 2)
+
+    def test_webview2_direct_drop_hook_handles_files_folders_and_percent_names(self):
+        import threading
+        import main
+        from webview.platforms import edgechromium
+
+        received = []
+        done = threading.Event()
+
+        class _FakeBridge:
+            def call_frontend(self, fn, *args):
+                received.append((fn, args))
+                done.set()
+
+        class _FakeAppApi:
+            def _remember_path_dir(self, _p):
+                pass
+
+        class _FakeObj:
+            def __init__(self, path):
+                self.Path = path
+
+        class _FakeArgs:
+            def __init__(self, msg_json, objs):
+                self._msg = msg_json
+                self._objs = objs
+
+            def get_WebMessageAsJson(self):
+                return self._msg
+
+            def get_AdditionalObjects(self):
+                return self._objs
+
+        orig_notify = edgechromium.EdgeChrome.on_script_notify
+        orig_patched = getattr(edgechromium.EdgeChrome, "_quanmo_drop_patched", False)
+        try:
+            edgechromium.EdgeChrome._quanmo_drop_patched = False
+            ok = main._install_webview2_drop_hook(_FakeBridge(), _FakeAppApi())
+            self.assertTrue(ok)
+
+            # 同时包含含 % 的文件路径 + 文件夹路径
+            args = _FakeArgs(
+                '"QuanMoDrop"',
+                [_FakeObj(r"D:\资料\标书%20最终版.docx"), _FakeObj(r"D:\资料\2026.05扫描文件夹")],
+            )
+            edgechromium.EdgeChrome.on_script_notify(None, None, args)
+            self.assertTrue(done.wait(timeout=2.0))
+            self.assertEqual(received[0][0], "handle_dropped_paths")
+            self.assertEqual(
+                received[0][1][0],
+                [r"D:\资料\标书%20最终版.docx", r"D:\资料\2026.05扫描文件夹"],
+            )
+
+            # 空对象列表应通知 handle_drop_empty 而非静默吞掉
+            received.clear()
+            done.clear()
+            edgechromium.EdgeChrome.on_script_notify(None, None, _FakeArgs('"QuanMoDrop"', []))
+            self.assertTrue(done.wait(timeout=2.0))
+            self.assertEqual(received[0][0], "handle_drop_empty")
+        finally:
+            edgechromium.EdgeChrome.on_script_notify = orig_notify
+            edgechromium.EdgeChrome._quanmo_drop_patched = orig_patched
+
+    def test_pipeline_pdf2img_img2pdf_ocr_compress_and_loose_images(self):
+        with tempfile.TemporaryDirectory() as td:
+            # 1) PDF -> pdf2img -> img2pdf -> compress（模拟 Word 固化归档流后半段，不依赖 Office COM）
+            src_pdf = Path(td) / "标书正文.pdf"
+            _make_scanned_pdf(src_pdf, [["泉墨工坊固化测试第一页"], ["泉墨工坊固化测试第二页"]])
+            orig_bytes = src_pdf.read_bytes()
+
+            steps = ["pdf2img", "img2pdf", "compress"]
+            if core_ocr.get_shared_rapidocr_engine(use_cls=False) is not None:
+                steps = ["pdf2img", "img2pdf", "ocr", "compress"]
+
+            res = core_pipeline.run_pipeline(
+                str(src_pdf),
+                steps,
+                {"p2i_edge": 1200, "p2i_quality": 88, "comp_size": 20, "comp_unit": "MB", "ocr_enhance": "fast"},
+            )
+            self.assertEqual(res["status"], "success", res)
+            out_pdf = Path(res["data"]["output_path"])
+            self.assertTrue(out_pdf.is_file())
+            self.assertEqual(out_pdf.name, "标书正文_流水线产出.pdf")
+            self.assertEqual(src_pdf.read_bytes(), orig_bytes)
+            with fitz.open(str(out_pdf)) as doc:
+                self.assertEqual(len(doc), 2)
+                self.assertGreaterEqual(len(doc[0].get_images(full=True)), 1)
+                if "ocr" in steps:
+                    txt = doc[0].get_text("text") + doc[1].get_text("text")
+                    self.assertIn("泉墨工坊", txt)
+
+            # 2) 仅 pdf2img（目录输出发布）
+            res_imgs = core_pipeline.run_pipeline(str(src_pdf), ["pdf2img"], {"p2i_edge": 800, "p2i_quality": 85})
+            self.assertEqual(res_imgs["status"], "success", res_imgs)
+            out_dir = Path(res_imgs["data"]["output_path"])
+            self.assertTrue(out_dir.is_dir())
+            self.assertEqual(len(list(out_dir.glob("*.jpg"))), 2)
+
+            # 3) pdf2img 后漏选 img2pdf 直接接 ocr 应给出清晰提示
+            res_bad = core_pipeline.run_pipeline(str(src_pdf), ["pdf2img", "ocr"], {"p2i_edge": 600, "p2i_quality": 80})
+            self.assertEqual(res_bad["status"], "error")
+            self.assertIn("图片合成 PDF", res_bad["msg"])
+
+            # 4) 零散图片列表直接走 img2pdf
+            img_dir = Path(td) / "扫描图集"
+            img_dir.mkdir()
+            img1 = img_dir / "1.png"
+            img2 = img_dir / "2.png"
+            _make_text_image(["图片页一"]).save(str(img1))
+            _make_text_image(["图片页二"]).save(str(img2))
+            res_loose = core_pipeline.run_pipeline([str(img1), str(img2)], ["img2pdf"])
+            self.assertEqual(res_loose["status"], "success", res_loose)
+            loose_pdf = Path(res_loose["data"]["output_path"])
+            self.assertTrue(loose_pdf.is_file())
+            with fitz.open(str(loose_pdf)) as ldoc:
+                self.assertEqual(len(ldoc), 2)
+
+    def test_pipeline_progress_monotonic_and_loose_image_order_and_naming(self):
+        with tempfile.TemporaryDirectory() as td:
+            # 1) 混排队列 ["封面.png", "正文.pdf", "封底.png"] 走 img2pdf -> pdfmerge 应保持原始顺序且单图按原名命名
+            cover = Path(td) / "封面.png"
+            back = Path(td) / "封底.png"
+            body = Path(td) / "正文.pdf"
+            Image.new("RGB", (200, 300), "white").save(str(cover))
+            Image.new("RGB", (200, 300), "white").save(str(back))
+            d = fitz.open()
+            d.new_page(width=300, height=400).insert_text((30, 50), "body")
+            d.save(str(body))
+            d.close()
+
+            emitted = []
+            with mock.patch.object(
+                bridge,
+                "call_frontend",
+                side_effect=lambda fn, *args: emitted.append(args) if fn == "update_progress" else None,
+            ):
+                res = core_pipeline.run_pipeline(
+                    [str(cover), str(body), str(back)],
+                    ["img2pdf", "pdfmerge"],
+                    {"merge_name": "装订本.pdf"},
+                )
+            self.assertEqual(res["status"], "success", res)
+            merged = Path(res["data"]["output_path"])
+            with fitz.open(str(merged)) as mdoc:
+                self.assertEqual(len(mdoc), 3)
+                toc_titles = [row[1] for row in mdoc.get_toc()]
+                self.assertEqual(toc_titles, ["封面", "正文", "封底"])
+
+            # 进度应单调递增且全部 total > 0
+            self.assertGreater(len(emitted), 0)
+            ratios = []
+            for cur, tot, _msg in emitted:
+                self.assertGreater(tot, 0)
+                ratios.append(cur / tot)
+            self.assertEqual(ratios, sorted(ratios), f"Non-monotonic pipeline progress: {ratios}")
+
+            # 2) 连续多张松散图显式顺序 ["封面.png", "01正文.png"] 不得被自然排序反超
+            wide_img = Path(td) / "封面图.png"
+            tall_img = Path(td) / "01正文图.png"
+            Image.new("RGB", (400, 200), "white").save(str(wide_img))
+            Image.new("RGB", (200, 400), "white").save(str(tall_img))
+            r_ord = core_pipeline.run_pipeline([str(wide_img), str(tall_img)], ["img2pdf"])
+            self.assertEqual(r_ord["status"], "success", r_ord)
+            with fitz.open(r_ord["data"]["output_path"]) as odoc:
+                self.assertEqual(len(odoc), 2)
+                self.assertGreater(odoc[0].rect.width, odoc[0].rect.height)
+                self.assertGreater(odoc[1].rect.height, odoc[1].rect.width)
+
+    def test_pipeline_audit_edge_cases_merge_to_img_noop_blankbak_and_empty_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            p1 = Path(td) / "1.pdf"
+            p2 = Path(td) / "2.pdf"
+            for p in (p1, p2):
+                d = fitz.open()
+                d.new_page(width=200, height=200).insert_text((20, 40), p.stem)
+                d.save(str(p))
+                d.close()
+
+            # 1) pdfmerge -> pdf2img 不得创建名为 "合订本.pdf" 的目录
+            r_mi = core_pipeline.run_pipeline(
+                [str(p1), str(p2)],
+                ["pdfmerge", "pdf2img"],
+                {"merge_name": "合订本.pdf", "p2i_edge": 400, "p2i_quality": 80},
+            )
+            self.assertEqual(r_mi["status"], "success", r_mi)
+            out_dir = Path(r_mi["data"]["output_path"])
+            self.assertTrue(out_dir.is_dir())
+            self.assertFalse(out_dir.name.lower().endswith(".pdf"), f"Directory should not end with .pdf: {out_dir}")
+            self.assertEqual(len(list(out_dir.glob("*.jpg"))), 2)
+
+            # 2) 无任何实际生效步骤的空跑流水线应返回 error，而非静默复制原文件
+            r_noop1 = core_pipeline.run_pipeline(str(p1), ["word2pdf"])
+            self.assertEqual(r_noop1["status"], "error")
+            r_noop2 = core_pipeline.run_pipeline(str(p1), ["pdfmerge"])
+            self.assertEqual(r_noop2["status"], "error")
+
+            # 3) 尾部空目录不得覆盖 out_parent，且扫描文件夹时跳过 .blankbak 备份
+            empty_dir = Path(td) / "empty_sub"
+            empty_dir.mkdir()
+            bak_file = Path(td) / "1.blankbak.pdf"
+            shutil.copy2(p1, bak_file)
+            files_a, out_p_a = core_pipeline._collect_pipeline_inputs([str(p1), str(empty_dir)])
+            self.assertEqual(out_p_a, Path(td).resolve())
+            files_b, _ = core_pipeline._collect_pipeline_inputs(td)
+            self.assertFalse(any(".blankbak" in f.name for f in files_b))
+
+    def test_numeric_unit_and_window_drop_audit_fixes(self):
+        import threading
+        import core_pdf2img
+        import core_compress
+        import main
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "sample.pdf"
+            d = fitz.open()
+            d.new_page(width=200, height=200)
+            d.save(str(src))
+            d.close()
+
+            # pdf2img 拒绝 bool / inf / 非整数浮点
+            self.assertEqual(core_pdf2img.run_pdf2img(str(src), True, 90)["status"], "error")
+            self.assertEqual(core_pdf2img.run_pdf2img(str(src), float("inf"), 90)["status"], "error")
+            self.assertEqual(core_pdf2img.run_pdf2img(str(src), 1024.5, 90)["status"], "error")
+
+            # compress 拒绝 bool / 非法单位 / 溢出
+            self.assertEqual(core_compress.run_compress(str(src), True, "MB")["status"], "error")
+            self.assertEqual(core_compress.run_compress(str(src), 5, "GB")["status"], "error")
+            self.assertEqual(core_compress.run_compress(str(src), 1e308, "MB")["status"], "error")
+
+            # pdf_merge 拒绝 bool / inf / 非整数浮点
+            self.assertEqual(core_pdf_merge.run_pdf_merge([str(src)], "m.pdf", True, False)["status"], "error")
+            self.assertEqual(core_pdf_merge.run_pdf_merge([str(src)], "m.pdf", True, float("inf"))["status"], "error")
+            self.assertEqual(core_pdf_merge.run_pdf_merge([str(src)], "m.pdf", True, 90.5)["status"], "error")
+
+            # _opt_bool 正确解析 None / "false" / "0"
+            self.assertTrue(core_pipeline._opt_bool({"k": None}, "k", True))
+            self.assertFalse(core_pipeline._opt_bool({"k": "false"}, "k", True))
+            self.assertFalse(core_pipeline._opt_bool({"k": "0"}, "k", True))
+            self.assertTrue(core_pipeline._opt_bool({"k": "true"}, "k", False))
+
+        # _configure_window_drop 按 renderer 正确分流，非 edgechromium 走回退绑定且不注入 __quanmoDirectDrop
+        class _FakeEvent:
+            def __init__(self):
+                self.handlers = []
+
+            def __iadd__(self, fn):
+                self.handlers.append(fn)
+                return self
+
+            def fire(self, *args):
+                for h in self.handlers:
+                    res = h(*args)
+                    assert res is not False, "initialized handler must not return False"
+
+        class _FakeWindow:
+            def __init__(self):
+                self.evals = []
+                self.events = type("E", (), {"initialized": _FakeEvent(), "loaded": _FakeEvent()})()
+
+            def evaluate_js(self, code):
+                self.evals.append(code)
+
+        fallback_calls = []
+        with mock.patch.object(main, "_install_webview2_drop_hook", return_value=True) as m_hook, \
+             mock.patch.object(main, "_bind_drag_and_drop", side_effect=lambda *a: fallback_calls.append(a)):
+            w_mshtml = _FakeWindow()
+            main._configure_window_drop(w_mshtml, bridge, app_api)
+            w_mshtml.events.initialized.fire("mshtml")
+            w_mshtml.events.loaded.fire()
+            self.assertEqual(m_hook.call_count, 0)
+            self.assertEqual(len(fallback_calls), 1)
+            self.assertEqual(w_mshtml.evals, [])
+
+            w_edge = _FakeWindow()
+            main._configure_window_drop(w_edge, bridge, app_api)
+            w_edge.events.initialized.fire("edgechromium")
+            w_edge.events.loaded.fire()
+            self.assertEqual(m_hook.call_count, 1)
+            self.assertEqual(len(fallback_calls), 1)
+            self.assertTrue(any("__quanmoDirectDrop = true" in s for s in w_edge.evals))
+
+        # 确认 _remember_path_dir 不在调用 on_script_notify 的 UI 线程执行
+        from webview.platforms import edgechromium
+
+        caller_tid = threading.get_ident()
+        remember_tids = []
+        done = threading.Event()
+
+        class _B:
+            def call_frontend(self, *_a):
+                done.set()
+
+        class _A:
+            def _remember_path_dir(self, _p):
+                remember_tids.append(threading.get_ident())
+
+        class _Obj:
+            Path = r"C:\demo\a.pdf"
+
+        class _Args:
+            def get_WebMessageAsJson(self):
+                return '"QuanMoDrop"'
+
+            def get_AdditionalObjects(self):
+                return [_Obj()]
+
+        orig_notify = edgechromium.EdgeChrome.on_script_notify
+        orig_patched = getattr(edgechromium.EdgeChrome, "_quanmo_drop_patched", False)
+        try:
+            edgechromium.EdgeChrome._quanmo_drop_patched = False
+            main._install_webview2_drop_hook(_B(), _A())
+            edgechromium.EdgeChrome.on_script_notify(None, None, _Args())
+            self.assertTrue(done.wait(timeout=2.0))
+            self.assertEqual(len(remember_tids), 1)
+            self.assertNotEqual(remember_tids[0], caller_tid)
+        finally:
+            edgechromium.EdgeChrome.on_script_notify = orig_notify
+            edgechromium.EdgeChrome._quanmo_drop_patched = orig_patched
 
 
 if __name__ == "__main__":

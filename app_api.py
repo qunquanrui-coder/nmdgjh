@@ -24,7 +24,7 @@ import bridge
 _logger = logging.getLogger("app_api")
 _ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.4.1"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
@@ -63,16 +63,16 @@ _FILE_FILTERS = {
         "tk": [("Word 文档", "*.docx *.doc"), ("所有文件", "*.*")],
     },
     "word_pdf": {
-        "webview": ("Word / PDF 文档 (*.docx;*.doc;*.pdf)", "PDF 文档 (*.pdf)", "Word 文档 (*.docx;*.doc)", "所有文件 (*.*)"),
-        "tk": [("Word / PDF 文档", "*.docx *.doc *.pdf"), ("PDF 文档", "*.pdf"), ("Word 文档", "*.docx *.doc"), ("所有文件", "*.*")],
+        "webview": ("Word 与 PDF 文档 (*.docx;*.doc;*.pdf)", "PDF 文档 (*.pdf)", "Word 文档 (*.docx;*.doc)", "所有文件 (*.*)"),
+        "tk": [("Word 与 PDF 文档", "*.docx *.doc *.pdf"), ("PDF 文档", "*.pdf"), ("Word 文档", "*.docx *.doc"), ("所有文件", "*.*")],
     },
     "office": {
         "webview": ("Office 文档 (*.docx;*.doc;*.xlsx;*.xls)", "Word 文档 (*.docx;*.doc)", "Excel 工作簿 (*.xlsx;*.xls)", "所有文件 (*.*)"),
         "tk": [("Office 文档", "*.docx *.doc *.xlsx *.xls"), ("Word 文档", "*.docx *.doc"), ("Excel 工作簿", "*.xlsx *.xls"), ("所有文件", "*.*")],
     },
     "diff": {
-        "webview": ("Word / Excel 文档 (*.docx;*.xlsx)", "所有文件 (*.*)"),
-        "tk": [("Word / Excel 文档", "*.docx *.xlsx"), ("所有文件", "*.*")],
+        "webview": ("Word 与 Excel 文档 (*.docx;*.xlsx)", "所有文件 (*.*)"),
+        "tk": [("Word 与 Excel 文档", "*.docx *.xlsx"), ("所有文件", "*.*")],
     },
     "pdf_or_image": {
         "webview": ("PDF 或图片 (*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp)", "PDF 文档 (*.pdf)", "图片文件 (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp)", "所有文件 (*.*)"),
@@ -83,8 +83,20 @@ _FILE_FILTERS = {
         "tk": [("图片文件", "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"), ("所有文件", "*.*")],
     },
     "pipeline": {
-        "webview": ("PDF / Office 文档 (*.pdf;*.docx;*.doc;*.xlsx;*.xls)", "PDF 文档 (*.pdf)", "Office 文档 (*.docx;*.doc;*.xlsx;*.xls)", "所有文件 (*.*)"),
-        "tk": [("PDF / Office 文档", "*.pdf *.docx *.doc *.xlsx *.xls"), ("PDF 文档", "*.pdf"), ("Office 文档", "*.docx *.doc *.xlsx *.xls"), ("所有文件", "*.*")],
+        "webview": (
+            "PDF 与 Office 及图片 (*.pdf;*.docx;*.doc;*.xlsx;*.xls;*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.tif;*.tiff)",
+            "PDF 文档 (*.pdf)",
+            "Office 文档 (*.docx;*.doc;*.xlsx;*.xls)",
+            "图片文件 (*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.tif;*.tiff)",
+            "所有文件 (*.*)",
+        ),
+        "tk": [
+            ("PDF 与 Office 及图片", "*.pdf *.docx *.doc *.xlsx *.xls *.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff"),
+            ("PDF 文档", "*.pdf"),
+            ("Office 文档", "*.docx *.doc *.xlsx *.xls"),
+            ("图片文件", "*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp"),
+            ("所有文件", "*.*"),
+        ],
     },
 }
 
@@ -99,31 +111,36 @@ def _get_base_dir() -> Path:
 
 
 _writable_log_dir_cache: Path | None = None
+_log_dir_lock = threading.Lock()
 
 
 def _get_writable_log_dir() -> Path:
     global _writable_log_dir_cache
     if _writable_log_dir_cache is not None:
         return _writable_log_dir_cache
-    base_dir = _get_base_dir()
-    candidates = [base_dir / "logs"]
-    local_app = os.environ.get("LOCALAPPDATA")
-    if local_app:
-        candidates.append(Path(local_app) / "QuanMoDoc" / "logs")
-    else:
-        candidates.append(Path.home() / ".quanmodoc" / "logs")
-    for cand in candidates:
-        try:
-            cand.mkdir(parents=True, exist_ok=True)
-            probe = cand / ".write_probe"
-            probe.write_text("ok", encoding="utf-8")
-            probe.unlink(missing_ok=True)
-            _writable_log_dir_cache = cand
-            return cand
-        except OSError:
-            continue
-    _writable_log_dir_cache = candidates[-1]
-    return _writable_log_dir_cache
+    with _log_dir_lock:
+        if _writable_log_dir_cache is not None:
+            return _writable_log_dir_cache
+        base_dir = _get_base_dir()
+        candidates = [base_dir / "logs"]
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            candidates.append(Path(local_app) / "QuanMoDoc" / "logs")
+        else:
+            candidates.append(Path.home() / ".quanmodoc" / "logs")
+        probe_name = f".write_probe_{os.getpid()}_{threading.get_ident()}"
+        for cand in candidates:
+            try:
+                cand.mkdir(parents=True, exist_ok=True)
+                probe = cand / probe_name
+                probe.write_text("ok", encoding="utf-8")
+                probe.unlink(missing_ok=True)
+                _writable_log_dir_cache = cand
+                return cand
+            except OSError:
+                continue
+        _writable_log_dir_cache = candidates[-1]
+        return _writable_log_dir_cache
 
 
 def _prefs_file() -> Path:
@@ -190,7 +207,15 @@ def ask_file(file_filter: str = ""):
                 kwargs["directory"] = initial_dir
             if spec:
                 kwargs["file_types"] = spec["webview"]
-            result = window.create_file_dialog(open_mode, **kwargs)
+            try:
+                result = window.create_file_dialog(open_mode, **kwargs)
+            except ValueError as ve:
+                if "file_types" in kwargs:
+                    _logger.warning("File filter rejected (%s), retrying without filter: %s", file_filter, ve)
+                    kwargs.pop("file_types", None)
+                    result = window.create_file_dialog(open_mode, **kwargs)
+                else:
+                    raise
             if result:
                 chosen = str(result[0])
                 _remember_path_dir(chosen)
@@ -239,7 +264,15 @@ def ask_files(file_filter: str = ""):
                 kwargs["directory"] = initial_dir
             if spec:
                 kwargs["file_types"] = spec["webview"]
-            result = window.create_file_dialog(open_mode, **kwargs)
+            try:
+                result = window.create_file_dialog(open_mode, **kwargs)
+            except ValueError as ve:
+                if "file_types" in kwargs:
+                    _logger.warning("Multi-file filter rejected (%s), retrying without filter: %s", file_filter, ve)
+                    kwargs.pop("file_types", None)
+                    result = window.create_file_dialog(open_mode, **kwargs)
+                else:
+                    raise
             if result:
                 chosen = [str(x) for x in result if str(x).strip()]
                 if chosen:

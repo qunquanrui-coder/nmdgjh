@@ -1121,12 +1121,21 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
         if not original_input.exists():
             return {"status": "error", "msg": "文件或文件夹不存在。"}
 
+        if isinstance(target_size, bool):
+            return {"status": "error", "msg": "目标大小必须是有效数字。"}
         try:
             target_val = float(target_size)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return {"status": "error", "msg": "目标大小必须是有效数字。"}
         if not math.isfinite(target_val) or target_val <= 0:
             return {"status": "error", "msg": "目标大小必须大于 0。"}
+
+        unit_norm = str(unit if unit is not None else "MB").strip().upper()
+        if unit_norm not in ("KB", "MB"):
+            return {"status": "error", "msg": "压缩目标单位仅支持 KB 或 MB。"}
+        target_b_check = target_val * (1024 if unit_norm == "KB" else 1024 * 1024)
+        if not math.isfinite(target_b_check) or target_b_check <= 0:
+            return {"status": "error", "msg": "目标大小超出有效数值范围。"}
 
         # 支持文件夹批量压缩（自动跳过历史 *_compressed 输出）
         if original_input.is_dir():
@@ -1144,7 +1153,7 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
             if not targets:
                 return {"status": "error", "msg": "文件夹中未找到可压缩的 PDF / Word 文件。"}
 
-            safe_update_terminal(f"[*] 批量瘦身启动：共 {len(targets)} 个文件，目标 {target_val:g} {unit}")
+            safe_update_terminal(f"[*] 批量瘦身启动：共 {len(targets)} 个文件，目标 {target_val:g} {unit_norm}")
             succeeded = 0
             failed = []
             for idx, item in enumerate(targets, 1):
@@ -1156,7 +1165,7 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
                     }
                 bridge.update_progress(idx - 1, len(targets), f"瘦身 {item.name} ({idx}/{len(targets)})")
                 safe_update_terminal(f"[*] ({idx}/{len(targets)}) 处理: {item.name}")
-                res = _compress_single_file(item, target_val, unit, bool(smart_mode))
+                res = _compress_single_file(item, target_val, unit_norm, bool(smart_mode))
                 if res.get("status") == "success":
                     succeeded += 1
                 elif res.get("status") == "cancelled":
@@ -1186,7 +1195,7 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
         if not original_input.is_file():
             return {"status": "error", "msg": "文件不存在。"}
 
-        return _compress_single_file(original_input, target_val, unit, bool(smart_mode))
+        return _compress_single_file(original_input, target_val, unit_norm, bool(smart_mode))
     except Exception as e:
         return {"status": "error", "msg": str(e)}
 

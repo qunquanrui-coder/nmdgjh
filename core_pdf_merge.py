@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import math
 import re
 import tempfile
 from pathlib import Path, PureWindowsPath
@@ -91,9 +92,14 @@ def run_pdf_merge(
 ) -> Dict[str, Any]:
     """合并多个 PDF 或文件夹内全部 PDF，自动生成/保留书签，支持统一旋转与安全防覆盖输出。"""
     try:
+        if isinstance(rotate_deg, bool):
+            return {"status": "error", "msg": "旋转角度必须为 0、90、180 或 270"}
         try:
-            rot = int(rotate_deg or 0) % 360
-        except (TypeError, ValueError):
+            raw_rot = 0 if rotate_deg is None or (isinstance(rotate_deg, str) and not rotate_deg.strip()) else float(rotate_deg)
+            if not math.isfinite(raw_rot) or not raw_rot.is_integer():
+                return {"status": "error", "msg": "旋转角度必须为 0、90、180 或 270"}
+            rot = int(raw_rot) % 360
+        except (TypeError, ValueError, OverflowError):
             return {"status": "error", "msg": "旋转角度必须为 0、90、180 或 270"}
         if rot not in (0, 90, 180, 270):
             return {"status": "error", "msg": "旋转角度仅支持 0、90、180 或 270 度"}

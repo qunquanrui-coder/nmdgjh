@@ -1,8 +1,27 @@
 # -*- coding: utf-8 -*-
+import math
 import bridge, fitz
 from pathlib import Path
 from PIL import Image
 from safe_output import new_output_directory
+
+
+def _parse_strict_int(value):
+    if isinstance(value, bool) or value is None:
+        raise ValueError("not an int")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise ValueError("not a finite integer")
+        return int(value)
+    s = str(value).strip()
+    if not s:
+        raise ValueError("empty")
+    v = float(s)
+    if not math.isfinite(v) or not v.is_integer():
+        raise ValueError("not a finite integer")
+    return int(v)
 
 def _render_single_pdf_to_imgs(pdf_p: Path, long_edge: int, image_quality: int, report_page_progress: bool = True):
     try:
@@ -39,9 +58,9 @@ def run_pdf2img(path, longedge, quality):
     try:
         pdf_p = Path(str(path).strip()).resolve()
         try:
-            long_edge = int(longedge)
-            image_quality = int(quality)
-        except (TypeError, ValueError):
+            long_edge = _parse_strict_int(longedge)
+            image_quality = _parse_strict_int(quality)
+        except (TypeError, ValueError, OverflowError):
             return {"status": "error", "msg": "长边像素和质量必须是有效整数。"}
         if long_edge < 1 or long_edge > 20000:
             return {"status": "error", "msg": "图片长边像素必须在 1 ~ 20000 之间。"}

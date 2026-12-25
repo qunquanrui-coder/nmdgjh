@@ -1,5 +1,19 @@
 # 更新日志
 
+## v2.4.1
+
+- **修复文件选择按钮无反应缺陷（全工具文件对话框过滤器合规化与兜底重试）**：
+  - [app_api.py](app_api.py)：修复 `_FILE_FILTERS` 中 `pipeline` / `word_pdf` / `diff` 过滤器名称包含 `/` 字符触发 `pywebview.util.parse_file_type` 抛出 `ValueError` 导致「添加文件」「选文件」无响应的问题；`pipeline` 过滤器同步补齐常见图片格式支持；为 `ask_file` / `ask_files` 增加捕获 `ValueError` 自动无过滤器重试兜底，并加锁保护 `_get_writable_log_dir` 首次探测竞态。
+- **修复窗口拖入文件/文件夹无反应缺陷（WebView2 原生直连拖拽通道 `QuanMoDrop`）**：
+  - [main.py](main.py) & [web/script.js](web/script.js)：在 `window.events.initialized` 确定渲染后端为 `edgechromium` 时挂载 WebView2 原生 `WebMessageReceived` 钩子（`QuanMoDrop`），同步采集 `File` 与 `FileSystemHandle` 并同时提取 `CoreWebView2File.Path` 与 `CoreWebView2FileSystemHandle.Path`，彻底解决拖入文件夹报错及文件名含 `%` 被 `unquote` 破坏导致无反应的问题；路径记忆与前端回调全部下沉至后台守护线程避免阻塞 UI 线程；非 WebView2 渲染器自动回退至 `_bind_drag_and_drop`，纯文本拖入输入框不再误拦或误报提示，并增加 `dragend` / `mousemove` 遮罩防卡死恢复。
+- **自动化流水线新增「PDF 转图片」与「图片合成 PDF」并上线「Word 固化归档流」**：
+  - [core_pipeline.py](core_pipeline.py)、[web/index.html](web/index.html)、[web/script.js](web/script.js)：流水线新增 `pdf2img`（PDF 转图片，支持长边像素与 JPG 质量配置）与 `img2pdf`（图片合成 PDF）两大步骤，新增默认预设 **「Word 固化归档流」**（`Office 转 PDF → PDF 转图片 → 图片合成 PDF → RapidOCR AI 增强 → 文档极限瘦身`），支持直接导入图片文件及纯转图目录发布。
+  - [bridge.py](bridge.py) & [core_pipeline.py](core_pipeline.py)：新增线程局部 `progress_scope` 实现流水线多步骤/多文件进度单调平滑推进（不再 0%↔100% 反复跳变）；保持松散图片队列顺序与单图原名命名；使用短中性工作文件名规避 Windows 260 字符 `MAX_PATH` 路径溢出；前置校验 `pdf2img` 后漏选 `img2pdf` 的断链组合、拒绝零生效空跑复制，扫描目录自动跳过 `.blankbak` 备份且不被尾部空目录篡改输出路径；修复 `pdfmerge → pdf2img` 产出目录尾带 `.pdf` 后缀问题。
+- **UI 细节打磨、参数校验与 CI 同步**：
+  - [web/style.css](web/style.css) & [web/index.html](web/index.html)：修复水印页「全页平铺矩阵」复选框在 `.input-group` 内受限宽折行/溢出问题；动态联动「同时添加页码」与「首页（封面）不加页码」显示状态；流水线 4 预设卡片采用 2×2 平衡网格布局。
+  - [core_pdf2img.py](core_pdf2img.py)、[core_compress.py](core_compress.py)、[core_pdf_merge.py](core_pdf_merge.py)、[core_unlock.py](core_unlock.py)：补齐 `bool` / `Inf` / 非整数浮点 / 非法压缩单位参数严格校验及解密取消竞态修复；[.github/workflows/build.yml](.github/workflows/build.yml) 非标签构建自动同步 `build_modern.APP_VERSION` 基准版本号。
+  - 经 3-Agent 独立交叉验证审计 + WebView2 实机冒烟校验，自动化回归测试扩充至 **110 项全部通过**。
+
 ## v2.4.0
 
 - **跨机器开箱即用启动修复（三层防护彻底解决 `Python.Runtime.Loader.Initialize` 报错）**：

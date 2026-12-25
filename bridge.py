@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional, Set
 
 _logger = logging.getLogger("bridge")
@@ -17,6 +18,7 @@ _window_lock = threading.Lock()
 _cancel_event = threading.Event()
 _active_processes: Set[Any] = set()
 _proc_lock = threading.Lock()
+_progress_local = threading.local()
 
 
 def expose(func: Optional[Callable[..., Any]] = None, name: Optional[str] = None):
@@ -137,9 +139,58 @@ def update_terminal(message: str):
     return call_frontend("update_terminal", message)
 
 
-def update_progress(current: int, total: int, text: str = ""):
-    """向前端进度条推送实时进度（total <= 0 时隐藏进度条）。"""
+@contextmanager
+def progress_scope(start_ratio: float, end_ratio: float, prefix: str = ""):
+    """
+    将子模块内部的 update_progress(cur, tot, text) 线性映射到外层进度区间 [start_ratio, end_ratio]，
+    并保证嵌套任务（如流水线多步骤/多文件）进度单调推进、不被子任务重置或隐藏。
+    """
+    stack = getattr(_progress_local, "scopes", None)
+    if stack is None:
+        stack = []
+        _progress_local.scopes = stack
+
+    s = max(0.0, min(1.0, float(start_ratio)))
+    e = max(s, min(1.0, float(end_ratio)))
+    if stack:
+        p_start, p_end, p_prefix = stack[-1]
+        span = p_end - p_start
+        abs_start = p_start + span * s
+        abs_end = p_start + span * e
+        eff_prefix = prefix or p_prefix
+    else:
+        abs_start, abs_end, eff_prefix = s, e, prefix
+        _progress_local.max_ratio = 0.0
+
+    stack.append((abs_start, abs_end, eff_prefix))
     try:
+        yield
+    finally:
+        if stack:
+            stack.pop()
+        if not stack:
+            _progress_local.max_ratio = 0.0
+
+
+def update_progress(current: int, total: int, text: str = ""):
+    """向前端进度条推送实时进度（total <= 0 时隐藏进度条；位于 progress_scope 内时线性映射）。"""
+    try:
+        stack = getattr(_progress_local, "scopes", None)
+        if stack:
+            if int(total) <= 0:
+                return None
+            abs_start, abs_end, prefix = stack[-1]
+            local_ratio = max(0.0, min(1.0, float(current) / float(total)))
+            mapped = abs_start + (abs_end - abs_start) * local_ratio
+            prev_max = float(getattr(_progress_local, "max_ratio", 0.0))
+            mapped = max(prev_max, min(1.0, mapped))
+            _progress_local.max_ratio = mapped
+            msg = str(text or "").strip()
+            if prefix and msg and not msg.startswith(prefix):
+                label = f"{prefix} · {msg}"
+            else:
+                label = msg or prefix
+            return call_frontend("update_progress", int(round(mapped * 1000)), 1000, label)
         return call_frontend("update_progress", int(current), int(total), str(text or ""))
     except Exception:
         return None

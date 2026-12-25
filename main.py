@@ -6,6 +6,7 @@ import gc
 import logging
 from logging.handlers import RotatingFileHandler
 import traceback
+import threading
 import multiprocessing
 from datetime import datetime
 from pathlib import Path
@@ -142,8 +143,70 @@ def ensure_frontend_assets() -> None:
         raise FileNotFoundError(f"web/index.html 不存在: {INDEX_FILE}")
 
 
+def _install_webview2_drop_hook(bridge_mod, app_api_mod) -> bool:
+    """
+    在 WebView2 原生 WebMessageReceived 上直接处理自定义的 "QuanMoDrop" 消息：
+    同时提取 CoreWebView2File（普通文件）与 CoreWebView2FileSystemHandle（文件及文件夹）的本地 Path，
+    彻底规避 pywebview 默认 FilesDropped 遇文件夹抛 TypeError 或遇含 % 文件名 unquote 失配的问题。
+    """
+    try:
+        from webview.platforms import edgechromium
+
+        if getattr(edgechromium.EdgeChrome, "_quanmo_drop_patched", False):
+            return True
+
+        orig_notify = edgechromium.EdgeChrome.on_script_notify
+
+        def _patched_notify(self, sender, args):
+            try:
+                rv = args.get_WebMessageAsJson()
+            except Exception:
+                rv = None
+
+            if rv == '"QuanMoDrop"':
+                paths = []
+                seen = set()
+                try:
+                    additional = args.get_AdditionalObjects()
+                    if additional is not None:
+                        for obj in list(additional):
+                            p = getattr(obj, "Path", None)
+                            if p:
+                                p_str = str(p).strip()
+                                key = p_str.lower()
+                                if p_str and key not in seen:
+                                    seen.add(key)
+                                    paths.append(p_str)
+                except Exception as err:
+                    logging.getLogger("main").warning("QuanMoDrop extract error: %s", err)
+
+                if paths:
+                    def _deliver_paths(items=paths):
+                        app_api_mod._remember_path_dir(items[0])
+                        bridge_mod.call_frontend("handle_dropped_paths", items)
+
+                    threading.Thread(target=_deliver_paths, daemon=True).start()
+                else:
+                    logging.getLogger("main").warning("QuanMoDrop received no local paths from WebView2 AdditionalObjects")
+                    threading.Thread(
+                        target=bridge_mod.call_frontend,
+                        args=("handle_drop_empty",),
+                        daemon=True,
+                    ).start()
+                return
+
+            return orig_notify(self, sender, args)
+
+        edgechromium.EdgeChrome.on_script_notify = _patched_notify
+        edgechromium.EdgeChrome._quanmo_drop_patched = True
+        return True
+    except Exception as err:
+        logging.getLogger("main").info("WebView2 direct drop hook skipped: %s", err)
+        return False
+
+
 def _bind_drag_and_drop(window, bridge_mod, app_api_mod) -> None:
-    """绑定 pywebview 原生文件/文件夹拖拽，拿到真实本地路径回传给前端。"""
+    """非 WebView2 后端回退：绑定 pywebview DOM 文件拖拽。"""
     try:
         from webview.dom import DOMEventHandler
 
@@ -158,17 +221,49 @@ def _bind_drag_and_drop(window, bridge_mod, app_api_mod) -> None:
                     app_api_mod._remember_path_dir(paths[0])
                     bridge_mod.call_frontend("handle_dropped_paths", paths)
                 else:
-                    bridge_mod.call_frontend("hide_drop_overlay")
+                    bridge_mod.call_frontend("handle_drop_empty")
             except Exception as err:
                 logging.getLogger("main").warning("Drag-drop handler error: %s", err)
-                bridge_mod.call_frontend("hide_drop_overlay")
+                bridge_mod.call_frontend("handle_drop_empty")
 
-        # stop_propagation=False，确保前端 drag/drop 视觉遮罩状态始终可同步清理
         window.dom.document.events.dragenter += DOMEventHandler(on_drag, True, False)
-        window.dom.document.events.dragover += DOMEventHandler(on_drag, True, False)
+        window.dom.document.events.dragover += DOMEventHandler(on_drag, True, False, debounce=500)
         window.dom.document.events.drop += DOMEventHandler(on_drop, True, False)
     except Exception as e:
         logging.getLogger("main").info("Drag-drop binding skipped: %s", e)
+
+
+def _configure_window_drop(window, bridge_mod, app_api_mod) -> None:
+    """
+    按实际选定的渲染后端延迟配置拖放通道：
+    - 在 window.events.initialized（后端已确定、EdgeChrome 尚未实例化）阶段仅对 edgechromium 挂载原生 QuanMoDrop 钩子，
+      避免在非 WebView2/离线无运行时机器上提前导入 edgechromium 导致回退通道失效；
+    - 在 window.events.loaded 阶段向前端写入 window.__quanmoDirectDrop = true 或挂载 DOM 兜底通道。
+    """
+    direct_state = {"ok": False}
+
+    def _on_initialized(renderer=None):
+        resolved = renderer or getattr(getattr(window, "gui", None), "renderer", None)
+        if resolved == "edgechromium" and _install_webview2_drop_hook(bridge_mod, app_api_mod):
+            direct_state["ok"] = True
+        return None
+
+    def _on_loaded():
+        if direct_state["ok"]:
+            try:
+                window.evaluate_js("window.__quanmoDirectDrop = true;")
+            except Exception as err:
+                logging.getLogger("main").warning("Set __quanmoDirectDrop flag failed: %s", err)
+                _bind_drag_and_drop(window, bridge_mod, app_api_mod)
+        else:
+            _bind_drag_and_drop(window, bridge_mod, app_api_mod)
+
+    if hasattr(window.events, "initialized"):
+        window.events.initialized += _on_initialized
+        window.events.loaded += _on_loaded
+    else:
+        direct_state["ok"] = _install_webview2_drop_hook(bridge_mod, app_api_mod)
+        window.events.loaded += _on_loaded
 
 
 def _make_shutdown_handler(bridge_mod):
@@ -210,7 +305,7 @@ def start_app() -> None:
 
     bridge.set_window(window)
     on_close = _make_shutdown_handler(bridge)
-    window.events.loaded += lambda: _bind_drag_and_drop(window, bridge, app_api)
+    _configure_window_drop(window, bridge, app_api)
     if hasattr(window.events, "closing"):
         window.events.closing += on_close
     window.events.closed += on_close

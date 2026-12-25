@@ -137,6 +137,8 @@ def run_unlock(path, pwd, allow_empty, keep_suffix, mode, auto_retry):
                         try:
                             kind, payload = q.get_nowait()
                         except Empty:
+                            if bridge.is_cancelled():
+                                return {"status": "cancelled", "msg": "解密任务已由用户中止"}
                             return {"status": "error", "msg": f"解密子进程未返回结果 (exitcode={proc.exitcode})"}
                     if kind == "log":
                         bridge.update_terminal(payload)

@@ -80,6 +80,8 @@ const PERSISTED_FIELD_IDS = [
   "ocrextract-invert",
   "pipe-comp-mb",
   "pipe-ocr-enh",
+  "pipe-p2i-edge",
+  "pipe-p2i-q",
 ];
 
 const TASK_LABELS = {
@@ -158,10 +160,23 @@ const thumbStates = {
   rmblank: { path: "", candidates: [], selected: new Set(), reqToken: 0 },
 };
 
-const PIPELINE_STEP_ORDER = ["unlock", "word2pdf", "pdfclean", "rmblank", "pdfmerge", "watermark", "ocr", "compress"];
+const PIPELINE_STEP_ORDER = [
+  "unlock",
+  "word2pdf",
+  "pdf2img",
+  "img2pdf",
+  "pdfclean",
+  "rmblank",
+  "pdfmerge",
+  "watermark",
+  "ocr",
+  "compress",
+];
 const PIPELINE_STEP_LABELS = {
   unlock: "PDF 权限解密",
   word2pdf: "Office 转 PDF",
+  pdf2img: "PDF 转图片",
+  img2pdf: "图片合成 PDF",
   pdfclean: "扫描件去黑边",
   rmblank: "空白页智能清理",
   pdfmerge: "PDF 合并整理",
@@ -170,11 +185,12 @@ const PIPELINE_STEP_LABELS = {
   compress: "文档极限瘦身",
 };
 const PIPELINE_PRESETS = {
+  word_raster_ocr: ["word2pdf", "pdf2img", "img2pdf", "ocr", "compress"],
   scan_archive: ["pdfclean", "ocr", "compress"],
   tender_delivery: ["word2pdf", "rmblank", "pdfmerge", "watermark", "compress"],
   unlock_ocr: ["unlock", "ocr"],
 };
-let pipelineActiveSteps = new Set(["pdfclean", "ocr", "compress"]);
+let pipelineActiveSteps = new Set(["word2pdf", "pdf2img", "img2pdf", "ocr", "compress"]);
 
 let cmdPaletteActiveIdx = 0;
 let cmdPaletteItems = [];
@@ -1113,7 +1129,8 @@ function resetTaskProgressAndStopBtn() {
 }
 
 // ---------- 多文件队列管理（PDF 合并 / 自动化流水线） ----------
-const KNOWN_NON_DOC_FILE_EXT_RE = /\.(txt|md|csv|json|xml|yaml|yml|ini|cfg|log|jpg|jpeg|png|gif|bmp|webp|tif|tiff|svg|ico|heic|mp3|mp4|wav|avi|mov|mkv|zip|rar|7z|tar|gz|exe|dll|msi|bat|cmd|ps1|sh|py|js|ts|html|htm|css|ppt|pptx|rtf|wps|et|dps|epub|mobi)$/i;
+const KNOWN_NON_PIPELINE_FILE_EXT_RE = /\.(txt|md|csv|json|xml|yaml|yml|ini|cfg|log|gif|svg|ico|heic|mp3|mp4|wav|avi|mov|mkv|zip|rar|7z|tar|gz|exe|dll|msi|bat|cmd|ps1|sh|py|js|ts|html|htm|css|ppt|pptx|rtf|wps|et|dps|epub|mobi)$/i;
+const KNOWN_IMG_FILE_EXT_RE = /\.(jpg|jpeg|png|bmp|webp|tif|tiff)$/i;
 
 function appendPathsToQueue(queueId, paths, options = {}) {
   const list = fileQueues[queueId];
@@ -1131,8 +1148,8 @@ function appendPathsToQueue(queueId, paths, options = {}) {
       const base = getPathBasename(p);
       // 仅过滤已知的非支持文件后缀，彻底避免误杀含小数点的文件夹（如 2026.05、项目.v2）
       const looksLikeUnsupportedFile =
-        KNOWN_NON_DOC_FILE_EXT_RE.test(base) ||
-        (queueId === "pdfmerge" && officeExtRe.test(base));
+        KNOWN_NON_PIPELINE_FILE_EXT_RE.test(base) ||
+        (queueId === "pdfmerge" && (officeExtRe.test(base) || KNOWN_IMG_FILE_EXT_RE.test(base)));
       if (looksLikeUnsupportedFile) {
         skipped += 1;
         return;
@@ -1146,9 +1163,12 @@ function appendPathsToQueue(queueId, paths, options = {}) {
     }
   });
   renderFileQueue(queueId);
-  if (skipped > 0 && added === 0) {
+  if (options && options.stats && typeof options.stats === "object") {
+    options.stats.skipped = skipped;
+  }
+  if (skipped > 0 && added === 0 && !(options && options.silentSkipToast)) {
     showToast(
-      queueId === "pdfmerge" ? "已忽略非 PDF 文件（仅支持 PDF 或文件夹）" : "已忽略不支持的文件格式（仅支持 PDF / Office）",
+      queueId === "pdfmerge" ? "已忽略非 PDF 文件（仅支持 PDF 或文件夹）" : "已忽略不支持的文件格式（仅支持 PDF / Office / 图片）",
       "warning"
     );
   }
@@ -1169,7 +1189,7 @@ function renderFileQueue(queueId) {
     empty.textContent =
       queueId === "pdfmerge"
         ? "暂无文件：点击上方添加多个 PDF，或直接将多个 PDF 拖入窗口"
-        : "点击上方添加 PDF / Word / Excel，或直接拖入多份文档";
+        : "点击上方添加 PDF / Word / Excel / 图片，或直接拖入多份文档或文件夹";
     listEl.appendChild(empty);
     return;
   }
@@ -1617,17 +1637,22 @@ async function deleteSelectedBlankPages(btnElement) {
 function syncWatermarkUI() {
   const mode = document.getElementById("pdfwm-mode")?.value || "text";
   const addPn = Boolean(document.getElementById("pdfwm-add-pagenum")?.checked);
+  const showPageNum = mode === "pagenum" || addPn;
   const textOpts = document.getElementById("pdfwm-text-opts");
   const imgOpts = document.getElementById("pdfwm-image-opts");
   const styleOpts = document.getElementById("pdfwm-style-opts");
   const fsWrap = document.getElementById("pdfwm-fontsize-wrap");
+  const addPnWrap = document.getElementById("pdfwm-add-pagenum-wrap");
+  const skipFirstWrap = document.getElementById("pdfwm-skip-first-wrap");
   const pnOpts = document.getElementById("pdfwm-pagenum-opts");
 
   if (textOpts) textOpts.style.display = mode === "text" ? "grid" : "none";
   if (imgOpts) imgOpts.style.display = mode === "image" ? "grid" : "none";
   if (styleOpts) styleOpts.style.display = mode === "pagenum" ? "none" : "flex";
   if (fsWrap) fsWrap.style.display = mode === "text" ? "inline-flex" : "none";
-  if (pnOpts) pnOpts.style.display = (mode === "pagenum" || addPn) ? "flex" : "none";
+  if (addPnWrap) addPnWrap.style.display = mode === "pagenum" ? "none" : "inline-flex";
+  if (skipFirstWrap) skipFirstWrap.style.display = showPageNum ? "inline-flex" : "none";
+  if (pnOpts) pnOpts.style.display = showPageNum ? "flex" : "none";
 }
 
 async function copyExtractedText() {
@@ -1661,6 +1686,10 @@ function syncPipelineUI() {
     preview.textContent = ordered.length
       ? `执行链路：${ordered.map((s) => PIPELINE_STEP_LABELS[s]).join(" → ")}`
       : "请至少点击启用 1 个流水线步骤";
+  }
+  const p2iOpts = document.getElementById("pipe-p2i-opts");
+  if (p2iOpts) {
+    p2iOpts.style.display = pipelineActiveSteps.has("pdf2img") ? "flex" : "none";
   }
 }
 
@@ -1749,11 +1778,11 @@ function showSmartDropRecommendations(paths, info) {
     ];
   } else if (paths.length >= 2 && imgCount === paths.length) {
     titleEl.textContent = `已拖入 ${paths.length} 张图片`;
-    descEl.textContent = "如需批量合并 PDF 或整批提取文字，建议将图片放入同一文件夹后拖入；也可先处理首张图片";
+    descEl.textContent = "可直接送入自动化流水线（图片合 PDF + OCR + 瘦身），或提取首张图片文字";
     recommendations = [
+      { label: "自动化流水线（合 PDF + OCR）", view: "pipeline", queue: true, customSteps: ["img2pdf", "ocr", "compress"] },
       { label: "通用 OCR 提取（首张）", view: "ocrextract", single: true },
       { label: "图像转 PDF（选目录）", view: "i2p", single: false },
-      { label: "PDF 精准换页（填作替换来源）", view: "pdfreplace", inputId: "pdfreplace-source" },
     ];
   } else if (paths.length >= 2) {
     titleEl.textContent = `已拖入 ${paths.length} 项文件`;
@@ -1793,10 +1822,10 @@ function showSmartDropRecommendations(paths, info) {
     }
   } else if (officeExtRe.test(lower)) {
     titleEl.textContent = `已识别 Office 文档：${baseFirst}`;
-    descEl.textContent = "可直接原生导出 PDF、清理空白页或进入标书装订流水线";
+    descEl.textContent = "可直接原生导出 PDF、走 Word 固化归档流水线或清理空白页";
     recommendations = [
+      { label: "Word 固化归档流 (转图+OCR+瘦身)", view: "pipeline", queue: true, preset: "word_raster_ocr" },
       { label: "Office 转 PDF", view: "w2p", single: true },
-      { label: "标书装订流水线", view: "pipeline", queue: true, preset: "tender_delivery" },
       { label: "空白页智能清理", view: "rmblank", single: true },
     ];
   } else if (imgExtRe.test(lower)) {
@@ -1827,7 +1856,13 @@ function showSmartDropRecommendations(paths, info) {
     btn.onclick = () => {
       banner.classList.remove("visible");
       openDashboardTool(rec.view);
-      if (rec.preset) applyPipelinePreset(rec.preset);
+      if (rec.preset) {
+        applyPipelinePreset(rec.preset);
+      } else if (Array.isArray(rec.customSteps)) {
+        pipelineActiveSteps = new Set(rec.customSteps);
+        document.querySelectorAll(".pipeline-preset-card[data-preset]").forEach((card) => card.classList.remove("active"));
+        syncPipelineUI();
+      }
       if (rec.queue) {
         appendPathsToQueue(rec.view, paths, { isFolder: Boolean(rec.isFolder) });
       } else if (rec.single !== false) {
@@ -1863,6 +1898,13 @@ function hide_drop_overlay() {
 
 window.hide_drop_overlay = hide_drop_overlay;
 
+function handle_drop_empty() {
+  hide_drop_overlay();
+  showToast("未能读取拖入项的本地磁盘路径（请直接从资源管理器拖入，或点击「添加文件 / 添加文件夹」）", "warning");
+}
+
+window.handle_drop_empty = handle_drop_empty;
+
 async function handle_dropped_paths(paths) {
   hide_drop_overlay();
   if (!Array.isArray(paths) || paths.length === 0) return;
@@ -1887,8 +1929,21 @@ async function handle_dropped_paths(paths) {
 
   // 队列型视图（PDF 合并 / 自动化流水线）直接追加全部拖入文件
   if (currentViewId === "pdfmerge" || currentViewId === "pipeline") {
-    const added = appendPathsToQueue(currentViewId, cleaned);
-    showToast(added > 0 ? `已加入队列 ${added} 项文件` : "文件已在队列中或格式不匹配", added > 0 ? "info" : "warning");
+    const stats = { skipped: 0 };
+    const added = appendPathsToQueue(currentViewId, cleaned, { silentSkipToast: true, stats });
+    if (added > 0) {
+      showToast(
+        stats.skipped > 0 ? `已加入队列 ${added} 项，忽略 ${stats.skipped} 项不支持的格式` : `已加入队列 ${added} 项文件`,
+        "info"
+      );
+    } else if (stats.skipped > 0) {
+      showToast(
+        currentViewId === "pdfmerge" ? "已忽略非 PDF 文件（仅支持 PDF 或文件夹）" : "已忽略不支持的文件格式（仅支持 PDF / Office / 图片）",
+        "warning"
+      );
+    } else {
+      showToast("拖入的文件已在队列中", "warning");
+    }
     return;
   }
 
@@ -2247,6 +2302,18 @@ async function execTask(type, btnElement) {
         return;
       }
     }
+    if (pipelineActiveSteps.has("pdf2img")) {
+      const pEdge = parseInt(document.getElementById("pipe-p2i-edge")?.value || "", 10);
+      const pQ = parseInt(document.getElementById("pipe-p2i-q")?.value || "", 10);
+      if (!Number.isFinite(pEdge) || pEdge < 100 || pEdge > 20000) {
+        showToast("流水线转图长边像素必须在 100 ~ 20000 之间", "warning");
+        return;
+      }
+      if (!Number.isFinite(pQ) || pQ < 1 || pQ > 100) {
+        showToast("流水线转图 JPG 质量必须在 1 ~ 100 之间", "warning");
+        return;
+      }
+    }
   }
   if (type === "ocrextract") {
     const extDpi = parseInt(document.getElementById("ocrextract-dpi")?.value || "", 10);
@@ -2404,10 +2471,14 @@ async function execTask(type, btnElement) {
     } else if (type === "pipeline") {
       const orderedSteps = PIPELINE_STEP_ORDER.filter((s) => pipelineActiveSteps.has(s));
       const compMb = parseFloat(document.getElementById("pipe-comp-mb")?.value || "20");
+      const p2iEdge = parseInt(document.getElementById("pipe-p2i-edge")?.value || "2048", 10);
+      const p2iQ = parseInt(document.getElementById("pipe-p2i-q")?.value || "90", 10);
       res = await invoke("run_pipeline", fileQueues.pipeline, orderedSteps, {
         comp_size: Number.isFinite(compMb) && compMb > 0 ? compMb : 20,
         comp_unit: "MB",
         comp_smart: true,
+        p2i_edge: Number.isFinite(p2iEdge) ? p2iEdge : 2048,
+        p2i_quality: Number.isFinite(p2iQ) ? p2iQ : 90,
         ocr_enhance: document.getElementById("pipe-ocr-enh")?.value || "auto",
         merge_name: document.getElementById("pipe-merge-name")?.value || "流水线合并.pdf",
         wm_mode: "pagenum",
@@ -2557,10 +2628,125 @@ document.addEventListener("DOMContentLoaded", () => {
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) hide_drop_overlay();
   }, true);
-  document.addEventListener("drop", (e) => {
-    e.preventDefault();
+  document.addEventListener("drop", async (e) => {
     hide_drop_overlay();
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+
+    // 仅当 Python 端已成功挂载 WebView2 原生 QuanMoDrop 钩子时拦截走直连通道，
+    // 否则放行事件交由非 WebView2/旧版回退通道（_bind_drag_and_drop）处理
+    if (window.__quanmoDirectDrop !== true) {
+      return;
+    }
+
+    const wv = window.chrome && window.chrome.webview;
+    if (!wv || typeof wv.postMessageWithAdditionalObjects !== "function") {
+      handle_drop_empty();
+      return;
+    }
+
+    const dt = e.dataTransfer;
+    const rawFiles = dt && dt.files ? Array.from(dt.files) : [];
+    const rawItems = dt && dt.items ? Array.from(dt.items) : [];
+    const rawFileItems = rawItems.filter((item) => item && item.kind === "file");
+    if (rawFiles.length === 0 && rawFileItems.length === 0) {
+      return;
+    }
+
+    e.stopPropagation();
+
+    // 必须在 drop 同步阶段读取 items / getAsFile() / getAsFileSystemHandle()，否则浏览器会清空 DataTransfer
+    const captured = [];
+    let needsAsyncHandle = false;
+    for (const item of rawFileItems) {
+      let isDir = false;
+      try {
+        if (typeof item.webkitGetAsEntry === "function") {
+          const entry = item.webkitGetAsEntry();
+          if (entry && entry.isDirectory) isDir = true;
+        }
+      } catch (_) {}
+      let fileObj = null;
+      try {
+        if (!isDir && typeof item.getAsFile === "function") {
+          fileObj = item.getAsFile();
+        }
+      } catch (_) {}
+      let handlePromise = null;
+      if (isDir || !fileObj) {
+        try {
+          if (typeof item.getAsFileSystemHandle === "function") {
+            handlePromise = Promise.resolve(item.getAsFileSystemHandle()).catch(() => null);
+            needsAsyncHandle = true;
+          }
+        } catch (_) {}
+      }
+      captured.push({ isDir, fileObj, handlePromise });
+    }
+
+    const payload = [];
+    const regularFiles = [];
+    let hasDir = false;
+
+    if (captured.length > 0) {
+      if (!needsAsyncHandle) {
+        // 纯文件快速路径：完全同步在 drop 事件内投递，无异步微任务延迟
+        for (const c of captured) {
+          if (c.fileObj) {
+            payload.push(c.fileObj);
+            regularFiles.push(c.fileObj);
+          }
+        }
+      } else {
+        for (const c of captured) {
+          const handle = c.handlePromise ? await c.handlePromise : null;
+          if (c.isDir || (handle && handle.kind === "directory")) {
+            hasDir = true;
+            if (handle) payload.push(handle);
+          } else if (c.fileObj) {
+            payload.push(c.fileObj);
+            regularFiles.push(c.fileObj);
+          } else if (handle) {
+            payload.push(handle);
+          }
+        }
+      }
+    } else {
+      rawFiles.forEach((f) => {
+        payload.push(f);
+        regularFiles.push(f);
+      });
+    }
+
+    if (payload.length === 0) {
+      handle_drop_empty();
+      return;
+    }
+
+    try {
+      wv.postMessageWithAdditionalObjects("QuanMoDrop", payload);
+      return;
+    } catch (err) {
+      console.warn("QuanMoDrop primary post failed:", err);
+      // 若旧版 WebView2 不支持 FileSystemDirectoryHandle，自动回退仅投递普通文件对象
+      if (hasDir && regularFiles.length > 0) {
+        try {
+          wv.postMessageWithAdditionalObjects("QuanMoDrop", regularFiles);
+          showToast("当前系统 WebView2 版本不支持直接拖入文件夹，已导入文件（文件夹请点「添加文件夹」）", "warning");
+          return;
+        } catch (err2) {
+          console.warn("QuanMoDrop fallback post failed:", err2);
+        }
+      }
+      handle_drop_empty();
+    }
   }, true);
+  document.addEventListener("dragend", hide_drop_overlay, true);
+  document.addEventListener("mousemove", () => {
+    if (dropOverlay && dropOverlay.classList.contains("visible")) {
+      hide_drop_overlay();
+    }
+  }, { passive: true });
   window.addEventListener("blur", hide_drop_overlay);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {

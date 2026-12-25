@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>泉墨工坊 · QuanMoDoc</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <div class="toast-container" id="toast-container"></div>
@@ -29,7 +29,7 @@
       <div class="cmd-palette-list" id="cmd-palette-list"></div>
       <div class="cmd-palette-foot">
         <span>↑↓ 选择 · Enter 直达 · 点击 ★ 收藏常用工具</span>
-        <span>泉墨工坊 v2.4.0</span>
+        <span>泉墨工坊 v2.4.1</span>
       </div>
     </div>
   </div>
@@ -44,7 +44,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <h2>泉墨工坊</h2>
-              <span class="version-pill" id="app-version">v2.4.0</span>
+              <span class="version-pill" id="app-version">v2.4.1</span>
             </div>
             <div class="brand-sub">QuanMoDoc · 本地文档工坊</div>
           </div>
@@ -229,7 +229,7 @@
           <div class="dashboard-grid">
             <div class="hero-panel">
               <div>
-                <div class="panel-kicker">QUANMODOC WORKBENCH · v2.4.0</div>
+                <div class="panel-kicker">QUANMODOC WORKBENCH · v2.4.1</div>
                 <h3>18 项本地文档引擎 + 自动化流水线已就绪</h3>
                 <p>集成 PDF 合并/水印/缩略图选页、PP-OCRv5/v6 多进程 AI 识别与多步骤一键流水线。全流程本地离线运行，自动隔离保护原文件。</p>
               </div>
@@ -1177,11 +1177,11 @@
               </div>
 
               <div class="checkbox-row">
-                <label class="checkbox-pill">
+                <label class="checkbox-pill" id="pdfwm-add-pagenum-wrap">
                   <input type="checkbox" id="pdfwm-add-pagenum" onchange="syncWatermarkUI()">
                   <span>同时添加页码</span>
                 </label>
-                <label class="checkbox-pill">
+                <label class="checkbox-pill" id="pdfwm-skip-first-wrap" style="display:none">
                   <input type="checkbox" id="pdfwm-skip-first">
                   <span>首页（封面）不加页码</span>
                 </label>
@@ -1290,14 +1290,18 @@
                   </div>
                 </div>
                 <div class="file-queue-list" id="queue-list-pipeline">
-                  <div class="file-queue-empty">点击上方添加 PDF / Word / Excel，或直接拖入多份文档</div>
+                  <div class="file-queue-empty">点击上方添加 PDF / Word / Excel / 图片，或直接拖入多份文档或文件夹</div>
                 </div>
               </div>
 
               <div class="pipeline-preset-grid">
-                <button type="button" class="pipeline-preset-card active" data-preset="scan_archive" onclick="applyPipelinePreset('scan_archive')">
+                <button type="button" class="pipeline-preset-card active" data-preset="word_raster_ocr" onclick="applyPipelinePreset('word_raster_ocr')">
+                  <strong>Word 固化归档流</strong>
+                  <small>Office 转 PDF → PDF 转图片 → 图片合成 PDF → RapidOCR AI → 瘦身</small>
+                </button>
+                <button type="button" class="pipeline-preset-card" data-preset="scan_archive" onclick="applyPipelinePreset('scan_archive')">
                   <strong>扫描件归档流</strong>
-                  <small>去黑边 → RapidOCR AI 增强 → 智能分级瘦身</small>
+                  <small>扫描件去黑边 → RapidOCR AI 增强 → 智能分级瘦身</small>
                 </button>
                 <button type="button" class="pipeline-preset-card" data-preset="tender_delivery" onclick="applyPipelinePreset('tender_delivery')">
                   <strong>标书装订交付流</strong>
@@ -1311,15 +1315,17 @@
 
               <div class="pipeline-steps-wrap" id="pipeline-steps-wrap">
                 <button type="button" class="pipeline-step-chip" data-step="unlock" onclick="togglePipelineStep('unlock')">PDF 权限解密</button>
-                <button type="button" class="pipeline-step-chip" data-step="word2pdf" onclick="togglePipelineStep('word2pdf')">Office 转 PDF</button>
-                <button type="button" class="pipeline-step-chip active" data-step="pdfclean" onclick="togglePipelineStep('pdfclean')">扫描件去黑边</button>
+                <button type="button" class="pipeline-step-chip active" data-step="word2pdf" onclick="togglePipelineStep('word2pdf')">Office 转 PDF</button>
+                <button type="button" class="pipeline-step-chip active" data-step="pdf2img" onclick="togglePipelineStep('pdf2img')">PDF 转图片</button>
+                <button type="button" class="pipeline-step-chip active" data-step="img2pdf" onclick="togglePipelineStep('img2pdf')">图片合成 PDF</button>
+                <button type="button" class="pipeline-step-chip" data-step="pdfclean" onclick="togglePipelineStep('pdfclean')">扫描件去黑边</button>
                 <button type="button" class="pipeline-step-chip" data-step="rmblank" onclick="togglePipelineStep('rmblank')">空白页智能清理</button>
                 <button type="button" class="pipeline-step-chip" data-step="pdfmerge" onclick="togglePipelineStep('pdfmerge')">PDF 合并整理</button>
                 <button type="button" class="pipeline-step-chip" data-step="watermark" onclick="togglePipelineStep('watermark')">页码 / 水印装订</button>
                 <button type="button" class="pipeline-step-chip active" data-step="ocr" onclick="togglePipelineStep('ocr')">RapidOCR AI 增强</button>
                 <button type="button" class="pipeline-step-chip active" data-step="compress" onclick="togglePipelineStep('compress')">文档极限瘦身</button>
               </div>
-              <div class="pipeline-chain-preview" id="pipeline-chain-preview">执行链路：扫描件去黑边 → RapidOCR AI 增强 → 文档极限瘦身</div>
+              <div class="pipeline-chain-preview" id="pipeline-chain-preview">执行链路：Office 转 PDF → PDF 转图片 → 图片合成 PDF → RapidOCR AI 增强 → 文档极限瘦身</div>
 
               <div class="input-group">
                 <label>关键参数</label>
@@ -1333,6 +1339,14 @@
                 </select>
                 <label style="width:auto;margin-left:8px">合并名称</label>
                 <input type="text" id="pipe-merge-name" value="流水线合并.pdf" style="width:160px;min-width:140px;flex:0 0 auto">
+              </div>
+              <div class="input-group" id="pipe-p2i-opts">
+                <label>转图参数</label>
+                <label style="width:auto">长边像素</label>
+                <input type="number" id="pipe-p2i-edge" value="2048" min="100" max="20000" style="width:92px;min-width:92px;flex:0 0 auto">
+                <label style="width:auto;margin-left:10px">JPG 质量</label>
+                <input type="number" id="pipe-p2i-q" value="90" min="1" max="100" style="width:76px;min-width:76px;flex:0 0 auto">
+                <span class="inline-hint">建议 2048px / 质量 90，保证后续 OCR 识别清晰度，体积交给瘦身统一控制</span>
               </div>
             </div>
             <div class="action-bar">
@@ -1413,6 +1427,6 @@
     </main>
   </div>
 
-  <script src="script.js?v=16"></script>
+  <script src="script.js?v=17"></script>
 </body>
 </html>
