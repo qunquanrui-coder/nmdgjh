@@ -1200,6 +1200,152 @@ def run_compress(path_str, target_size, unit, smart_mode=True):
         return {"status": "error", "msg": str(e)}
 
 
+def _pdf_has_unembedded_cjk_cid_font(pdf_path: Path) -> bool:
+    """
+    检测 PDF 是否包含 PyMuPDF 生成的未内嵌 CJK CID 字体（如 RapidOCR / 水印使用的 china-ss / Song）。
+    Ghostscript 改写此类字体时容易丢失 ToUnicode 导致可搜索中文层乱码，需优先采用 PyMuPDF 原位深度压缩。
+    """
+    if fitz is None:
+        return False
+    try:
+        with fitz.open(str(pdf_path)) as doc:
+            for page in doc:
+                for font in (page.get_fonts(full=True) or []):
+                    ext = str(font[1] or "").strip().lower() if len(font) > 1 else ""
+                    basefont = str(font[3] or "").strip().lower() if len(font) > 3 else ""
+                    fname = str(font[4] or "").strip().lower() if len(font) > 4 else ""
+                    encoding = str(font[5] or "").strip().lower() if len(font) > 5 else ""
+                    if ext in ("", "n/a") and (
+                        fname.startswith("china-")
+                        or basefont in ("song", "heiti", "fangsong", "kaiti")
+                        or any(k in encoding for k in ("unigb", "unicns", "unijs", "uniks"))
+                    ):
+                        return True
+    except Exception:
+        pass
+    return False
+
+
+def _pymupdf_deep_compress_pdf_pass(
+    work_input: Path,
+    work_size: int,
+    target_b: float,
+    tmp_dir: Path,
+    fmt_sz,
+):
+    """
+    面向含未内嵌 CJK OCR 文本层 PDF 的 PyMuPDF 原位深度压缩兜底：
+    仅重压位图流，完整保留透明 OCR 检索文本层、目录书签与页内跳转链接。
+    """
+    if fitz is None:
+        return []
+    try:
+        from PIL import Image
+    except ImportError:
+        return []
+
+    candidates = []
+    image_items = []
+    seen_xrefs = set()
+
+    with fitz.open(str(work_input)) as doc:
+        for p_idx in range(len(doc)):
+            if not ui_alive():
+                return []
+            page = doc[p_idx]
+            for info in (page.get_images(full=True) or []):
+                xref = info[0]
+                smask = info[1] if len(info) > 1 else 0
+                if xref in seen_xrefs or smask:
+                    continue
+                seen_xrefs.add(xref)
+                try:
+                    extracted = doc.extract_image(xref)
+                except Exception:
+                    continue
+                if not extracted or not extracted.get("image"):
+                    continue
+                if extracted.get("colorspace", 3) == 4:
+                    continue
+                img_bytes = extracted["image"]
+                try:
+                    stream_len = len(doc.xref_stream_raw(xref))
+                except Exception:
+                    stream_len = len(img_bytes)
+                if stream_len < 4096:
+                    continue
+                try:
+                    with Image.open(io.BytesIO(img_bytes)) as im:
+                        if im.mode in ("CMYK", "RGBA", "LA", "PA"):
+                            continue
+                        w, h = im.size
+                except Exception:
+                    continue
+                image_items.append({
+                    "xref": xref,
+                    "page_idx": p_idx,
+                    "orig_stream_len": stream_len,
+                    "raw_bytes": img_bytes,
+                    "max_side": max(w, h),
+                })
+
+    if not image_items:
+        return []
+
+    profiles = [
+        ("d1", 1500, 55),
+        ("d2", 1150, 42),
+        ("d3", 860, 30),
+        ("d4", 640, 22),
+    ]
+    for tag, max_edge, quality in profiles:
+        if not ui_alive():
+            return []
+        replacements = {}
+        for item in image_items:
+            scale = min(1.0, float(max_edge) / float(max(1, item["max_side"])))
+            try:
+                with Image.open(io.BytesIO(item["raw_bytes"])) as im:
+                    new_bytes = _encode_image_bytes(
+                        im,
+                        target_format="JPEG",
+                        scale=scale,
+                        quality=quality,
+                    )
+            except Exception:
+                continue
+            if len(new_bytes) < item["orig_stream_len"]:
+                replacements[item["xref"]] = new_bytes
+
+        if not replacements:
+            continue
+
+        out_path = tmp_dir / f"pymupdf_deep_{tag}.pdf"
+        xref_to_page = {it["xref"]: it["page_idx"] for it in image_items}
+        with fitz.open(str(work_input)) as doc:
+            for xref, new_bytes in replacements.items():
+                try:
+                    doc[xref_to_page[xref]].replace_image(xref, stream=new_bytes)
+                except Exception:
+                    continue
+            doc.save(str(out_path), garbage=4, deflate=True, clean=False)
+
+        if out_path.exists() and os.path.getsize(out_path) > 1024:
+            actual_sz = os.path.getsize(out_path)
+            safe_update_terminal(
+                f"[*] PyMuPDF 文本层保真深度压缩({tag}): 长边<={max_edge}px / Q={quality} -> {fmt_sz(actual_sz)}"
+            )
+            candidates.append({
+                "path": out_path,
+                "size": actual_sz,
+                "param": f"PyMuPDF保真深度({max_edge}px/Q{quality})",
+            })
+            if actual_sz <= target_b:
+                break
+
+    return candidates
+
+
 def _compress_single_file(original_input: Path, target_val: float, unit: str, use_smart: bool):
     try:
         in_p = original_input
@@ -1310,6 +1456,30 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                     floor_ratio=PDF_FLOOR_RATIO,
                 )
                 need_gs = not (smart_best and smart_best["size"] <= target_b)
+
+                # 若 PDF 含 PyMuPDF 未内嵌 CJK CID 文本层（如 RapidOCR 透明搜索层），
+                # 严禁交由 Ghostscript 重写（GS 会丢失 ToUnicode 导致中文搜索层乱码），改为 PyMuPDF 原位深度保真压缩
+                if need_gs and _pdf_has_unembedded_cjk_cid_font(work_input):
+                    safe_update_terminal(
+                        "[*] 检测到可搜索中文 OCR 文本层，启用 PyMuPDF 原位深度压缩（保护中文检索层与书签不乱码）..."
+                    )
+                    deep_candidates = _pymupdf_deep_compress_pdf_pass(
+                        work_input=work_input,
+                        work_size=work_size,
+                        target_b=target_b,
+                        tmp_dir=tmp_dir,
+                        fmt_sz=fmt_sz,
+                    )
+                    if not ui_alive():
+                        return {"status": "cancelled", "msg": "任务已由用户中止。"}
+                    candidates.extend(deep_candidates)
+                    if not candidates:
+                        candidates.append({
+                            "path": work_input,
+                            "size": work_size,
+                            "param": "文本层无损保真（无可继续压缩位图）",
+                        })
+                    need_gs = False
 
                 # 第三步：Ghostscript 统一压缩（传统模式主路径，或智能模式未达目标时的兜底）
                 if need_gs:

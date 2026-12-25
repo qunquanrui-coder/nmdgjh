@@ -53,7 +53,7 @@ APP_DISPLAY_NAME = "泉墨工坊"
 APP_DESCRIPTION = "泉墨工坊 - 本地桌面文档工具箱"
 APP_COMPANY = "qunquanrui-coder"
 APP_COPYRIGHT = "Copyright (c) 2026 qunquanrui-coder. All rights reserved."
-APP_VERSION = os.environ.get("APP_VERSION", "2.4.1")
+APP_VERSION = os.environ.get("APP_VERSION", "2.4.2")
 
 DIST_DIR = ROOT / "dist"
 BUILD_DIR = ROOT / "build"

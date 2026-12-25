@@ -1305,6 +1305,22 @@ def _run_single_ocr(
         else:
             ocr_kwargs["force_ocr"] = True
 
+        # ocrmypdf force_ocr=True 栅格化重建页面时会剥离页面 /Annots 链接，提前暂存并在完成后无损补回
+        preserved_links_snap = None
+        if not skip_existing_text:
+            try:
+                import core_pipeline
+                snap = core_pipeline._extract_pdf_structure(path)
+                if snap and snap.get("page_links"):
+                    preserved_links_snap = {
+                        "page_count": snap["page_count"],
+                        "page_sizes": snap["page_sizes"],
+                        "toc": [],
+                        "page_links": snap["page_links"],
+                    }
+            except Exception:
+                preserved_links_snap = None
+
         with hidden_subprocess_windows():
             ocrmypdf.ocr(str(path), str(tmp_output_path), **ocr_kwargs)
 
@@ -1313,6 +1329,20 @@ def _run_single_ocr(
         if not tmp_output_path.exists():
             push_heartbeat_log(f"[!] [{path.name}] OCR 完成但未生成输出文件")
             return {"status": "error", "msg": f"{path.name} 未生成输出文件", "data": None}
+
+        if preserved_links_snap is not None:
+            try:
+                import fitz
+                import core_pipeline
+                with fitz.open(str(tmp_output_path)) as chk_doc:
+                    existing_links = sum(len(p.get_links() or []) for p in chk_doc)
+                    same_pages = len(chk_doc) == preserved_links_snap["page_count"]
+                if same_pages and existing_links == 0:
+                    _, r_lnk = core_pipeline._restore_pdf_structure(tmp_output_path, preserved_links_snap)
+                    if r_lnk > 0:
+                        push_heartbeat_log(f"  └─ 已补回 Tesseract 强制重绘剥离的页内跳转链接 ({r_lnk} 处)")
+            except Exception:
+                pass
 
         try:
             actual_output = publish_output(tmp_output_path, output_path)

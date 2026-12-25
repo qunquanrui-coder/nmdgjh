@@ -163,10 +163,10 @@ const thumbStates = {
 const PIPELINE_STEP_ORDER = [
   "unlock",
   "word2pdf",
+  "rmblank",
   "pdf2img",
   "img2pdf",
   "pdfclean",
-  "rmblank",
   "pdfmerge",
   "watermark",
   "ocr",
@@ -175,10 +175,10 @@ const PIPELINE_STEP_ORDER = [
 const PIPELINE_STEP_LABELS = {
   unlock: "PDF 权限解密",
   word2pdf: "Office 转 PDF",
+  rmblank: "空白页智能清理",
   pdf2img: "PDF 转图片",
   img2pdf: "图片合成 PDF",
   pdfclean: "扫描件去黑边",
-  rmblank: "空白页智能清理",
   pdfmerge: "PDF 合并整理",
   watermark: "页码 / 水印装订",
   ocr: "RapidOCR AI 增强",

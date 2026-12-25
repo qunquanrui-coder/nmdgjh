@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+import math
+import os
 import re
 import shutil
 import tempfile
@@ -12,10 +14,10 @@ from safe_output import new_output_directory, publish_output
 SUPPORTED_PIPELINE_STEPS = {
     "unlock": "PDF 权限解密",
     "word2pdf": "Office 转 PDF",
+    "rmblank": "空白页智能清理",
     "pdf2img": "PDF 转图片",
     "img2pdf": "图片合成 PDF",
     "pdfclean": "扫描件去黑边",
-    "rmblank": "空白页智能清理",
     "pdfmerge": "PDF 合并整理",
     "watermark": "PDF 水印 / 页码",
     "ocr": "PDF OCR 增强",
@@ -27,10 +29,10 @@ _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 _STEP_SUPPORTED_EXTS = {
     "unlock": {".pdf"},
     "word2pdf": {".doc", ".docx", ".xls", ".xlsx"},
+    "rmblank": {".pdf", ".doc", ".docx"},
     "pdf2img": {".pdf"},
     "img2pdf": _IMAGE_EXTS,
     "pdfclean": {".pdf"},
-    "rmblank": {".pdf", ".doc", ".docx"},
     "pdfmerge": {".pdf"},
     "watermark": {".pdf"},
     "ocr": {".pdf"},
@@ -139,6 +141,557 @@ def _opt_bool(opts: Dict[str, Any], key: str, default: bool) -> bool:
     return default
 
 
+_SAFE_URI_RE = re.compile(
+    r"^(?:(?:https?|ftp)://[^\s\x00-\x1f\x7f]|(?:mailto|tel):[^\s\x00-\x1f\x7f])[^\x00-\x1f\x7f]*$",
+    re.IGNORECASE,
+)
+
+
+def _is_safe_uri(uri: str) -> bool:
+    return isinstance(uri, str) and bool(_SAFE_URI_RE.match(uri.strip()))
+
+
+def _escape_pdf_uri_for_insert_link(uri: str) -> str:
+    """
+    转义 PyMuPDF page.insert_link 拼接 PDF 字面量字符串时的特殊字符，
+    并规避 getLinkText 内 `.replace('/Link', ...)` 误改 URL 中 '/Link' 子串及 PDF 动作注入风险。
+    """
+    return (
+        uri.replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+        .replace("/Link", "/\\114ink")
+    )
+
+
+def _collect_outline_uris(doc) -> List[str]:
+    """按与 doc.get_toc() 一致的先序遍历收集大纲节点 URI，供 doc.resolve_link 精准解析命名目标与视图。"""
+    uris: List[str] = []
+    try:
+        root = getattr(doc, "outline", None)
+    except Exception:
+        return uris
+
+    def _is_valid_node(n) -> bool:
+        if n is None:
+            return False
+        inner = getattr(n, "this", None)
+        return bool(inner is not None and getattr(inner, "m_internal", None))
+
+    if not _is_valid_node(root):
+        return uris
+
+    stack = [root]
+    visited = 0
+    while stack and visited < 50000:
+        node = stack.pop()
+        if not _is_valid_node(node):
+            continue
+        visited += 1
+        uris.append(str(getattr(node, "uri", None) or ""))
+        nxt = getattr(node, "next", None)
+        if _is_valid_node(nxt):
+            stack.append(nxt)
+        down = getattr(node, "down", None)
+        if _is_valid_node(down):
+            stack.append(down)
+    return uris
+
+
+def _resolve_internal_target(
+    doc,
+    page_count: int,
+    page_sizes: List[Tuple[float, float]],
+    named_dests: Dict[str, Any],
+    uri: str = "",
+    dest_dict: Optional[Dict[str, Any]] = None,
+    fallback_page_1based: int = -1,
+) -> Tuple[int, Optional[Tuple[float, float]]]:
+    """
+    统一解析 LINK_GOTO / LINK_NAMED（含 Word/WPS 导出的命名目标、/FitH、/Fit、/XYZ null Y null 等），
+    返回 (0-based target_page 或 -1, 可选视觉坐标系 to=(x, y))。
+    """
+    target_idx = -1
+    to_pt: Optional[Tuple[float, float]] = None
+    dest = dest_dict if isinstance(dest_dict, dict) else {}
+
+    def _clamp_visual_pt(px_raw: Any, py_raw: Any, p_idx: int) -> Optional[Tuple[float, float]]:
+        dst_w, dst_h = page_sizes[p_idx]
+        try:
+            px = float(px_raw)
+        except (TypeError, ValueError):
+            px = float("nan")
+        try:
+            py = float(py_raw)
+        except (TypeError, ValueError):
+            py = float("nan")
+        if not math.isfinite(py):
+            return None
+        if not math.isfinite(px):
+            px = 0.0
+        if -10.0 <= px <= dst_w + 10.0 and -10.0 <= py <= dst_h + 10.0:
+            return (max(0.0, min(dst_w, px)), max(0.0, min(dst_h, py)))
+        return None
+
+    # 1) 优先用 MuPDF 原生 resolve_link 解析内部锚点（精确处理命名目标、/FitH、/XYZ 及坐标系翻转）
+    candidate_uris: List[str] = []
+    if uri and uri.startswith("#"):
+        candidate_uris.append(uri)
+    nd_name = dest.get("nameddest")
+    if isinstance(nd_name, str) and nd_name.strip():
+        candidate_uris.append(f"#nameddest={nd_name.strip()}")
+
+    for cand_u in candidate_uris:
+        try:
+            r_pno, rx, ry = doc.resolve_link(cand_u)
+            if isinstance(r_pno, int) and not isinstance(r_pno, bool) and 0 <= r_pno < page_count:
+                target_idx = r_pno
+                to_pt = _clamp_visual_pt(rx, ry, target_idx)
+                break
+        except Exception:
+            continue
+
+    # 2) 回退：从 dest['page']（int 0-based 或数字字符串 1-based）、named_dests 字典或 fallback_page_1based 解析页码
+    if target_idx < 0:
+        raw_p = dest.get("page")
+        if isinstance(raw_p, int) and not isinstance(raw_p, bool) and 0 <= raw_p < page_count:
+            target_idx = raw_p
+        elif isinstance(raw_p, str) and raw_p.strip().isdigit():
+            p1 = int(raw_p.strip())
+            if 1 <= p1 <= page_count:
+                target_idx = p1 - 1
+        elif isinstance(nd_name, str) and nd_name.strip() and named_dests:
+            key = nd_name.strip()
+            nd_info = named_dests.get(key) or named_dests.get(f"/{key}") or named_dests.get(key.lstrip("/"))
+            if isinstance(nd_info, dict):
+                np = nd_info.get("page")
+                if isinstance(np, int) and not isinstance(np, bool) and 0 <= np < page_count:
+                    target_idx = np
+        if target_idx < 0 and isinstance(fallback_page_1based, int) and not isinstance(fallback_page_1based, bool):
+            if 1 <= fallback_page_1based <= page_count:
+                target_idx = fallback_page_1based - 1
+
+    # 3) 若 resolve_link 未给出坐标且 dest 含非 nameddest 的直接 visual Point，则读取之
+    if target_idx >= 0 and to_pt is None and not nd_name:
+        pt = dest.get("to")
+        if pt is not None and hasattr(pt, "x") and hasattr(pt, "y"):
+            to_pt = _clamp_visual_pt(pt.x, pt.y, target_idx)
+
+    return target_idx, to_pt
+
+
+def _extract_pdf_structure(pdf_path: Path) -> Optional[Dict[str, Any]]:
+    """
+    提取原 PDF 的目录书签树（TOC）与正文页内可点击跳转链接（LINK_GOTO / LINK_NAMED / LINK_URI），
+    以便在流水线经历「PDF 转图片 → 图片合成 PDF」后自动无损还原。
+    """
+    try:
+        import fitz
+
+        with fitz.open(str(pdf_path)) as doc:
+            if getattr(doc, "needs_pass", False):
+                return None
+            page_count = len(doc)
+            if page_count == 0:
+                return None
+
+            page_sizes: List[Tuple[float, float]] = [
+                (max(float(p.rect.width), 1e-6), max(float(p.rect.height), 1e-6))
+                for p in doc
+            ]
+            try:
+                named_dests = doc.resolve_names() or {}
+            except Exception:
+                named_dests = {}
+
+            raw_toc = doc.get_toc(simple=False) or []
+            outline_uris = _collect_outline_uris(doc) if raw_toc else []
+            toc_entries: List[Dict[str, Any]] = []
+            for idx, item in enumerate(raw_toc):
+                if not isinstance(item, (list, tuple)) or len(item) < 3:
+                    continue
+                raw_lvl = item[0]
+                if isinstance(raw_lvl, bool):
+                    lvl = 1
+                else:
+                    try:
+                        lvl = max(1, int(raw_lvl))
+                    except (TypeError, ValueError):
+                        lvl = 1
+                title = str(item[1] or "")
+                raw_p1 = item[2]
+                if isinstance(raw_p1, bool):
+                    page_1based = -1
+                else:
+                    try:
+                        page_1based = int(raw_p1)
+                    except (TypeError, ValueError):
+                        page_1based = -1
+                dest = item[3] if len(item) >= 4 and isinstance(item[3], dict) else {}
+                ol_uri = outline_uris[idx] if idx < len(outline_uris) else ""
+
+                default_kind = fitz.LINK_GOTO if 1 <= page_1based <= page_count else fitz.LINK_NONE
+                raw_kind = dest.get("kind", default_kind)
+                if isinstance(raw_kind, bool):
+                    kind = default_kind
+                else:
+                    try:
+                        kind = int(raw_kind)
+                    except (TypeError, ValueError):
+                        kind = default_kind
+
+                entry: Dict[str, Any] = {"lvl": lvl, "title": title, "kind": fitz.LINK_NONE, "page": -1}
+
+                if kind in (fitz.LINK_GOTO, fitz.LINK_NAMED):
+                    target_idx, to_pt = _resolve_internal_target(
+                        doc,
+                        page_count,
+                        page_sizes,
+                        named_dests,
+                        uri=ol_uri,
+                        dest_dict=dest,
+                        fallback_page_1based=page_1based,
+                    )
+                    if 0 <= target_idx < page_count:
+                        entry["kind"] = fitz.LINK_GOTO
+                        entry["page"] = target_idx + 1
+                        if to_pt is not None:
+                            entry["to"] = to_pt
+                        zoom = dest.get("zoom")
+                        if (
+                            isinstance(zoom, (int, float))
+                            and not isinstance(zoom, bool)
+                            and math.isfinite(float(zoom))
+                            and float(zoom) >= 0.0
+                        ):
+                            entry["zoom"] = float(zoom)
+                elif kind == fitz.LINK_URI:
+                    uri = str(dest.get("uri") or "").strip()
+                    if _is_safe_uri(uri):
+                        entry["kind"] = fitz.LINK_URI
+                        entry["uri"] = uri
+                elif kind != fitz.LINK_NONE and 1 <= page_1based <= page_count:
+                    entry["kind"] = fitz.LINK_GOTO
+                    entry["page"] = page_1based
+
+                for bkey in ("collapse", "bold", "italic"):
+                    if bkey in dest and isinstance(dest[bkey], bool):
+                        entry[bkey] = dest[bkey]
+                color = dest.get("color")
+                if isinstance(color, (list, tuple)) and len(color) == 3:
+                    try:
+                        rgb = tuple(float(c) for c in color)
+                        if all(math.isfinite(c) and 0.0 <= c <= 1.0 for c in rgb):
+                            entry["color"] = rgb
+                    except (TypeError, ValueError):
+                        pass
+
+                toc_entries.append(entry)
+
+            page_links: Dict[int, List[Dict[str, Any]]] = {}
+            for p_idx in range(page_count):
+                page = doc[p_idx]
+                p_rect = page.rect
+                old_src_w, old_src_h = page_sizes[p_idx]
+                extracted_links: List[Dict[str, Any]] = []
+
+                ln = getattr(page, "first_link", None)
+                while ln is not None:
+                    try:
+                        dest_obj = ln.dest
+                        kind = dest_obj.kind if dest_obj is not None else fitz.LINK_NONE
+                        fr = fitz.Rect(ln.rect) & p_rect
+                        if (
+                            fr.is_empty
+                            or not all(math.isfinite(v) for v in (fr.x0, fr.y0, fr.x1, fr.y1))
+                            or fr.width <= 0.5
+                            or fr.height <= 0.5
+                        ):
+                            ln = ln.next
+                            continue
+
+                        from_box = (
+                            max(0.0, min(old_src_w, float(fr.x0))),
+                            max(0.0, min(old_src_h, float(fr.y0))),
+                            max(0.0, min(old_src_w, float(fr.x1))),
+                            max(0.0, min(old_src_h, float(fr.y1))),
+                        )
+
+                        if kind in (fitz.LINK_GOTO, fitz.LINK_NAMED) and not getattr(ln, "is_external", False):
+                            ln_uri = str(getattr(ln, "uri", None) or "")
+                            fallback_dest: Dict[str, Any] = {}
+                            if dest_obj is not None:
+                                dp = getattr(dest_obj, "page", -1)
+                                if isinstance(dp, int) and not isinstance(dp, bool) and 0 <= dp < page_count:
+                                    fallback_dest["page"] = dp
+                                dlt = getattr(dest_obj, "lt", None)
+                                if kind == fitz.LINK_GOTO and dlt is not None:
+                                    fallback_dest["to"] = dlt
+                            target_idx, to_pt = _resolve_internal_target(
+                                doc,
+                                page_count,
+                                page_sizes,
+                                named_dests,
+                                uri=ln_uri,
+                                dest_dict=fallback_dest,
+                            )
+                            if 0 <= target_idx < page_count:
+                                link_rec: Dict[str, Any] = {
+                                    "kind": fitz.LINK_GOTO,
+                                    "from": from_box,
+                                    "page": target_idx,
+                                }
+                                if to_pt is not None:
+                                    link_rec["to"] = to_pt
+                                if kind == fitz.LINK_GOTO and dest_obj is not None:
+                                    flags = int(getattr(dest_obj, "flags", 0) or 0)
+                                    zoom = getattr(dest_obj, "zoom", None)
+                                    if (
+                                        (flags & getattr(fitz, "LINK_FLAG_R_IS_ZOOM", 4))
+                                        and isinstance(zoom, (int, float))
+                                        and not isinstance(zoom, bool)
+                                        and math.isfinite(float(zoom))
+                                        and float(zoom) >= 0.0
+                                    ):
+                                        link_rec["zoom"] = float(zoom)
+                                extracted_links.append(link_rec)
+                        elif kind == fitz.LINK_URI:
+                            uri = str(getattr(ln, "uri", None) or "").strip()
+                            if _is_safe_uri(uri):
+                                extracted_links.append({
+                                    "kind": fitz.LINK_URI,
+                                    "from": from_box,
+                                    "uri": uri,
+                                })
+                    except Exception:
+                        pass
+                    ln = ln.next
+
+                if extracted_links:
+                    page_links[p_idx] = extracted_links
+
+            if not toc_entries and not page_links:
+                return None
+
+            return {
+                "page_count": page_count,
+                "page_sizes": page_sizes,
+                "toc": toc_entries,
+                "page_links": page_links,
+            }
+    except Exception:
+        return None
+
+
+def _restore_pdf_structure(pdf_path: Path, snapshot: Optional[Dict[str, Any]]) -> Tuple[int, int]:
+    """
+    将暂存的目录书签树（TOC）与页内跳转链接按页面比例无损回写至重建后的 PDF。
+    返回 (实际还原书签条数, 实际还原页内链接数)。
+    """
+    if not snapshot or not pdf_path.is_file():
+        return 0, 0
+
+    try:
+        import fitz
+
+        old_count = int(snapshot.get("page_count") or 0)
+        old_sizes: List[Tuple[float, float]] = list(snapshot.get("page_sizes") or [])
+        toc_entries: List[Dict[str, Any]] = list(snapshot.get("toc") or [])
+        page_links: Dict[int, List[Dict[str, Any]]] = dict(snapshot.get("page_links") or {})
+        if not toc_entries and not page_links:
+            return 0, 0
+
+        tmp_fd, tmp_name = tempfile.mkstemp(prefix=".st_", suffix=".pdf", dir=str(pdf_path.parent))
+        os.close(tmp_fd)
+        tmp_out = Path(tmp_name)
+        restored_toc = 0
+        restored_links = 0
+        try:
+            with fitz.open(str(pdf_path)) as doc:
+                new_count = len(doc)
+                if new_count == 0:
+                    return 0, 0
+                new_sizes = [
+                    (max(float(p.rect.width), 1e-6), max(float(p.rect.height), 1e-6))
+                    for p in doc
+                ]
+
+                def _scale_pt(pt_xy: Tuple[float, float], p_idx: int) -> "fitz.Point":
+                    old_w, old_h = old_sizes[p_idx] if p_idx < len(old_sizes) else new_sizes[p_idx]
+                    new_w, new_h = new_sizes[p_idx]
+                    sx = new_w / max(old_w, 1e-6)
+                    sy = new_h / max(old_h, 1e-6)
+                    return fitz.Point(
+                        max(0.0, min(new_w, float(pt_xy[0]) * sx)),
+                        max(0.0, min(new_h, float(pt_xy[1]) * sy)),
+                    )
+
+                def _scale_rect(box: Tuple[float, float, float, float], p_idx: int) -> "fitz.Rect":
+                    old_w, old_h = old_sizes[p_idx] if p_idx < len(old_sizes) else new_sizes[p_idx]
+                    new_w, new_h = new_sizes[p_idx]
+                    sx = new_w / max(old_w, 1e-6)
+                    sy = new_h / max(old_h, 1e-6)
+                    r = fitz.Rect(
+                        float(box[0]) * sx,
+                        float(box[1]) * sy,
+                        float(box[2]) * sx,
+                        float(box[3]) * sy,
+                    )
+                    return r & doc[p_idx].rect
+
+                if toc_entries:
+                    rich_toc: List[List[Any]] = []
+                    prev_lvl = 0
+                    # PyMuPDF set_toc 将 dest['collapse'] 解释为「当前节点是否被父级折叠」，
+                    # 与 get_toc(simple=False) 挂在父节点上的 collapse 语义相反，需通过父栈传播并配合 collapse=0
+                    parent_stack: List[Tuple[int, bool]] = []
+                    for entry in toc_entries:
+                        raw_lvl = entry.get("lvl", 1)
+                        if isinstance(raw_lvl, bool):
+                            raw_lvl_int = 1
+                        else:
+                            try:
+                                raw_lvl_int = max(1, int(raw_lvl or 1))
+                            except (TypeError, ValueError):
+                                raw_lvl_int = 1
+                        lvl = 1 if prev_lvl == 0 else max(1, min(prev_lvl + 1, raw_lvl_int))
+                        prev_lvl = lvl
+
+                        while parent_stack and parent_stack[-1][0] >= lvl:
+                            parent_stack.pop()
+
+                        title = str(entry.get("title") or "")
+                        kind = entry.get("kind", fitz.LINK_NONE)
+                        raw_p1 = entry.get("page", -1)
+                        if isinstance(raw_p1, bool):
+                            page_1based = -1
+                        else:
+                            try:
+                                page_1based = int(raw_p1) if raw_p1 is not None else -1
+                            except (TypeError, ValueError):
+                                page_1based = -1
+
+                        dest: Dict[str, Any] = {}
+                        if kind == fitz.LINK_GOTO and page_1based >= 1:
+                            clamped_p = min(new_count, page_1based)
+                            p_idx = clamped_p - 1
+                            dest["kind"] = fitz.LINK_GOTO
+                            dest["page"] = p_idx
+                            if "to" in entry and page_1based <= new_count and new_count == old_count:
+                                dest["to"] = _scale_pt(entry["to"], p_idx)
+                            z = entry.get("zoom")
+                            if isinstance(z, (int, float)) and not isinstance(z, bool) and math.isfinite(float(z)) and float(z) >= 0.0:
+                                dest["zoom"] = float(z)
+                            page_out = clamped_p
+                        elif kind == fitz.LINK_URI and _is_safe_uri(str(entry.get("uri") or "")):
+                            dest["kind"] = fitz.LINK_URI
+                            dest["uri"] = str(entry["uri"]).strip()
+                            page_out = -1
+                        else:
+                            dest["kind"] = fitz.LINK_NONE
+                            page_out = -1
+
+                        if parent_stack and parent_stack[-1][1]:
+                            dest["collapse"] = True
+                        for style_key in ("bold", "italic", "color"):
+                            if style_key in entry and entry[style_key] is not None:
+                                dest[style_key] = entry[style_key]
+
+                        parent_stack.append((lvl, entry.get("collapse") is True))
+                        rich_toc.append([lvl, title, page_out, dest])
+
+                    try:
+                        doc.set_toc(rich_toc, collapse=0)
+                        restored_toc = len(rich_toc)
+                    except Exception:
+                        # 兜底降级为三元组简单书签，确保异常扩展属性不会导致全部书签丢失或阻断后续链接还原
+                        try:
+                            simple_toc: List[List[Any]] = []
+                            s_prev = 0
+                            for entry in toc_entries:
+                                raw_p1 = entry.get("page", -1)
+                                if isinstance(raw_p1, bool) or raw_p1 is None:
+                                    continue
+                                try:
+                                    p1 = int(raw_p1)
+                                except (TypeError, ValueError):
+                                    continue
+                                if p1 >= 1:
+                                    clamped_p = min(new_count, p1)
+                                    raw_lvl = entry.get("lvl", 1)
+                                    raw_lvl_int = 1 if isinstance(raw_lvl, bool) else max(1, int(raw_lvl or 1))
+                                    s_lvl = 1 if s_prev == 0 else max(1, min(s_prev + 1, raw_lvl_int))
+                                    s_prev = s_lvl
+                                    simple_toc.append([s_lvl, str(entry.get("title") or ""), clamped_p])
+                            if simple_toc:
+                                doc.set_toc(simple_toc, collapse=0)
+                                restored_toc = len(simple_toc)
+                        except Exception:
+                            pass
+
+                if page_links and new_count == old_count:
+                    for p_idx, links in page_links.items():
+                        if not isinstance(p_idx, int) or isinstance(p_idx, bool) or not (0 <= p_idx < new_count):
+                            continue
+                        page = doc[p_idx]
+                        for lnk in links:
+                            try:
+                                scaled_from = _scale_rect(lnk["from"], p_idx)
+                                if scaled_from.is_empty or scaled_from.width <= 0.5 or scaled_from.height <= 0.5:
+                                    continue
+                                before_cnt = len(page.annot_xrefs())
+                                if lnk.get("kind") == fitz.LINK_GOTO:
+                                    raw_t = lnk.get("page")
+                                    if not isinstance(raw_t, int) or isinstance(raw_t, bool) or not (0 <= raw_t < new_count):
+                                        continue
+                                    payload: Dict[str, Any] = {
+                                        "kind": fitz.LINK_GOTO,
+                                        "from": scaled_from,
+                                        "page": raw_t,
+                                    }
+                                    if "to" in lnk and lnk["to"] is not None:
+                                        payload["to"] = _scale_pt(lnk["to"], raw_t)
+                                    z = lnk.get("zoom")
+                                    if isinstance(z, (int, float)) and not isinstance(z, bool) and math.isfinite(float(z)) and float(z) >= 0.0:
+                                        payload["zoom"] = float(z)
+                                    page.insert_link(payload)
+                                    if len(page.annot_xrefs()) > before_cnt:
+                                        restored_links += 1
+                                elif lnk.get("kind") == fitz.LINK_URI:
+                                    raw_uri = str(lnk.get("uri") or "").strip()
+                                    if not _is_safe_uri(raw_uri):
+                                        continue
+                                    page.insert_link({
+                                        "kind": fitz.LINK_URI,
+                                        "from": scaled_from,
+                                        "uri": _escape_pdf_uri_for_insert_link(raw_uri),
+                                    })
+                                    if len(page.annot_xrefs()) > before_cnt:
+                                        restored_links += 1
+                            except Exception:
+                                continue
+
+                if restored_toc > 0 or restored_links > 0:
+                    try:
+                        doc.save(str(tmp_out), deflate=True, garbage=2)
+                    except Exception:
+                        doc.save(str(tmp_out))
+
+            if (restored_toc > 0 or restored_links > 0) and tmp_out.is_file() and tmp_out.stat().st_size > 0:
+                os.replace(str(tmp_out), str(pdf_path))
+                return restored_toc, restored_links
+            return 0, 0
+        finally:
+            try:
+                if tmp_out.exists():
+                    tmp_out.unlink()
+            except OSError:
+                pass
+    except Exception as err:
+        bridge.update_terminal(f"  ├─ ⚠️ 还原原 PDF 书签/链接时跳过异常: {err}")
+        return 0, 0
+
+
 def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) -> str:
     """在执行重型步骤前预检明显断链的步骤组合（如 pdf2img 后直接接 PDF 步骤却漏选 img2pdf）。"""
     pdf_downstream = {"unlock", "pdfclean", "rmblank", "pdfmerge", "watermark", "ocr", "compress"}
@@ -147,7 +700,7 @@ def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) ->
 
     has_pdf_in_flow = has_pdf_input
     has_img_dir_in_flow = False
-    for step_id in step_list:
+    for idx, step_id in enumerate(step_list):
         if step_id == "word2pdf":
             if has_office_input:
                 has_pdf_in_flow = True
@@ -160,6 +713,11 @@ def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) ->
             has_pdf_in_flow = True
         elif step_id in pdf_downstream and has_img_dir_in_flow:
             step_label = SUPPORTED_PIPELINE_STEPS.get(step_id, step_id)
+            if "img2pdf" in step_list[idx + 1:]:
+                return (
+                    f"步骤顺序冲突：「{step_label}」位于「PDF 转图片」与「图片合成 PDF」之间，"
+                    f"请将其置于「PDF 转图片」之前或「图片合成 PDF」之后"
+                )
             return (
                 f"步骤组合冲突：在「PDF 转图片」之后启用了「{step_label}」，"
                 f"但未勾选「图片合成 PDF」将图片重新合回 PDF"
@@ -327,14 +885,15 @@ def run_pipeline(
 
         with tempfile.TemporaryDirectory(prefix=".pipeline_", dir=str(out_parent), ignore_cleanup_errors=True) as stage_root:
             stage_dir = Path(stage_root)
-            current_files: List[Tuple[Path, Path, bool]] = []  # (orig_path, working_copy, exact_name)
+            # (orig_path, working_copy, exact_name, pdf_structure_snapshot)
+            current_files: List[Tuple[Path, Path, bool, Optional[Dict[str, Any]]]] = []
             for idx, orig in enumerate(inputs):
                 sub = stage_dir / f"in_{idx:03d}"
                 sub.mkdir(parents=True, exist_ok=True)
                 # 使用短中性工作文件名，彻底规避 Windows 260 字符 MAX_PATH 路径溢出
                 copy_path = sub / f"d{orig.suffix.lower()}"
                 shutil.copy2(orig, copy_path)
-                current_files.append((orig, copy_path, False))
+                current_files.append((orig, copy_path, False, None))
 
             total_steps = len(step_list)
             total_executed_steps = 0
@@ -355,9 +914,9 @@ def run_pipeline(
 
                             # 按队列原始顺序合并「同目录且连续出现」的零散图片，既保持多图合订又不打乱混排顺序
                             slots: List[Tuple[str, Any]] = []
-                            for orig, wk, ex in current_files:
+                            for orig, wk, ex, pdf_meta in current_files:
                                 if wk.is_dir():
-                                    slots.append(("dir", (orig, wk, ex)))
+                                    slots.append(("dir", (orig, wk, ex, pdf_meta)))
                                 elif wk.is_file() and wk.suffix.lower() in _IMAGE_EXTS:
                                     pkey = str(orig.parent).lower()
                                     if slots and slots[-1][0] == "loose" and slots[-1][1][0] == pkey:
@@ -365,7 +924,7 @@ def run_pipeline(
                                     else:
                                         slots.append(("loose", (pkey, [(orig, wk)])))
                                 else:
-                                    slots.append(("pass", (orig, wk, ex)))
+                                    slots.append(("pass", (orig, wk, ex, pdf_meta)))
 
                             work_units = sum(1 for kind, _ in slots if kind in ("dir", "loose"))
                             if work_units == 0:
@@ -373,7 +932,7 @@ def run_pipeline(
                                     "步骤「图片合成 PDF」未收到图片目录或图片文件（请先勾选「PDF 转图片」或直接导入图片）"
                                 )
 
-                            next_files: List[Tuple[Path, Path, bool]] = []
+                            next_files: List[Tuple[Path, Path, bool, Optional[Dict[str, Any]]]] = []
                             unit_done = 0
                             loose_batch_idx = 0
                             for kind, payload in slots:
@@ -387,7 +946,7 @@ def run_pipeline(
                                 u_end = (unit_done + 1) / work_units
                                 with bridge.progress_scope(u_start, u_end):
                                     if kind == "dir":
-                                        orig, wk, ex = payload
+                                        orig, wk, ex, pdf_meta = payload
                                         res = core_img2pdf.run_img2pdf(str(wk), False, True)
                                         if res.get("status") == "cancelled":
                                             return {"status": "cancelled", "msg": "流水线已由用户中止"}
@@ -396,7 +955,18 @@ def run_pipeline(
                                         out_pdf = Path(_extract_output_path(res))
                                         if not out_pdf.is_file():
                                             raise RuntimeError("图片合成 PDF 未能生成有效输出文件")
-                                        next_files.append((orig, out_pdf, ex))
+                                        if pdf_meta:
+                                            r_toc, r_lnk = _restore_pdf_structure(out_pdf, pdf_meta)
+                                            parts = []
+                                            if r_toc > 0:
+                                                parts.append(f"目录书签 {r_toc} 条")
+                                            if r_lnk > 0:
+                                                parts.append(f"页内跳转链接 {r_lnk} 处")
+                                            if parts:
+                                                bridge.update_terminal(
+                                                    f"  └─ 已自动还原原 PDF {'、'.join(parts)} ({orig.stem})"
+                                                )
+                                        next_files.append((orig, out_pdf, ex, None))
                                     else:
                                         _pkey, group = payload
                                         parent_dir = group[0][0].parent
@@ -414,19 +984,19 @@ def run_pipeline(
                                         out_pdf = Path(_extract_output_path(res))
                                         if not out_pdf.is_file():
                                             raise RuntimeError("图片合成 PDF 未能生成有效输出文件")
-                                        next_files.append((parent_dir / f"{batch_name}.pdf", out_pdf, False))
+                                        next_files.append((parent_dir / f"{batch_name}.pdf", out_pdf, False, None))
                                 unit_done += 1
 
                             total_executed_steps += 1
                             current_files = next_files
                         elif step_id == "pdfmerge":
                             import core_pdf_merge
-                            pdf_items = [(orig, wk, ex) for orig, wk, ex in current_files if wk.is_file() and wk.suffix.lower() == ".pdf"]
-                            non_pdf_items = [(orig, wk, ex) for orig, wk, ex in current_files if not (wk.is_file() and wk.suffix.lower() == ".pdf")]
+                            pdf_items = [item for item in current_files if item[1].is_file() and item[1].suffix.lower() == ".pdf"]
+                            non_pdf_items = [item for item in current_files if not (item[1].is_file() and item[1].suffix.lower() == ".pdf")]
                             if len(pdf_items) == 0:
                                 has_imgs = any(
                                     wk.is_dir() or (wk.is_file() and wk.suffix.lower() in _IMAGE_EXTS)
-                                    for _, wk, _ in current_files
+                                    for _, wk, _, _ in current_files
                                 )
                                 hint = (
                                     "（如输入为图片或已执行「PDF 转图片」，请先添加「图片合成 PDF」；如为 Word/Excel 请添加「Office 转 PDF」）"
@@ -441,7 +1011,7 @@ def run_pipeline(
                             merge_dir = stage_dir / f"s{step_idx}_m"
                             merge_dir.mkdir(parents=True, exist_ok=True)
                             staged_pdfs = []
-                            for m_i, (orig, p, _ex) in enumerate(pdf_items):
+                            for m_i, (orig, p, _ex, _meta) in enumerate(pdf_items):
                                 item_dir = merge_dir / f"{m_i:03d}"
                                 item_dir.mkdir(parents=True, exist_ok=True)
                                 # 使用原始文件名作为书签基准，避免前序步骤的 _去边/_可搜索 后缀污染书签
@@ -460,26 +1030,48 @@ def run_pipeline(
                                 bridge.update_terminal(
                                     f"  └─ ⚠️ 有 {len(non_pdf_items)} 个非 PDF 文件未参与合并，将原样随同保留输出"
                                 )
-                            current_files = [(out_parent / safe_merge_name, merged_file, True)] + non_pdf_items
+                            current_files = [(out_parent / safe_merge_name, merged_file, True, None)] + non_pdf_items
                             total_executed_steps += 1
                         else:
                             next_files = []
                             ran_any = False
                             n_items = max(1, len(current_files))
-                            for item_idx, (orig, wk, ex) in enumerate(current_files):
+                            for item_idx, (orig, wk, ex, pdf_meta) in enumerate(current_files):
                                 if bridge.is_cancelled():
                                     return {"status": "cancelled", "msg": "流水线已由用户中止"}
+                                captured_meta = pdf_meta
+                                if (
+                                    step_id == "pdf2img"
+                                    and "img2pdf" in step_list[step_idx:]
+                                    and wk.is_file()
+                                    and wk.suffix.lower() == ".pdf"
+                                ):
+                                    snap = _extract_pdf_structure(wk)
+                                    if snap:
+                                        captured_meta = snap
+                                        toc_n = len(snap.get("toc") or [])
+                                        lnk_n = sum(len(v) for v in (snap.get("page_links") or {}).values())
+                                        s_parts = []
+                                        if toc_n > 0:
+                                            s_parts.append(f"书签 {toc_n} 条")
+                                        if lnk_n > 0:
+                                            s_parts.append(f"页内链接 {lnk_n} 处")
+                                        if s_parts:
+                                            bridge.update_terminal(
+                                                f"  ├─ 已暂存原 PDF 结构（{'、'.join(s_parts)}）待合成后自动还原"
+                                            )
                                 with bridge.progress_scope(item_idx / n_items, (item_idx + 1) / n_items):
                                     new_wk, did_run = _run_step_on_file(step_id, wk, opts)
                                 if did_run:
                                     ran_any = True
-                                next_files.append((orig, new_wk, ex))
+                                next_files.append((orig, new_wk, ex, captured_meta if did_run else pdf_meta))
                             if not ran_any and step_id != "word2pdf":
-                                hint = (
-                                    "（若前序执行了「PDF 转图片」，请勾选「图片合成 PDF」将其合回 PDF）"
-                                    if any(wk.is_dir() for _, wk, _ in current_files)
-                                    else "（请检查输入类型或在前序添加「Office 转 PDF」/「图片合成 PDF」）"
-                                )
+                                if any(wk.is_dir() for _, wk, _, _ in current_files):
+                                    hint = "（若前序执行了「PDF 转图片」，请勾选「图片合成 PDF」将其合回 PDF）"
+                                elif step_id == "rmblank":
+                                    hint = "（空白页清理仅适用于 PDF / Word 文档，纯图片输入请取消勾选该步骤）"
+                                else:
+                                    hint = "（请检查输入类型或在前序添加「Office 转 PDF」/「图片合成 PDF」）"
                                 raise RuntimeError(f"步骤「{step_label}」未匹配到任何适用格式的文件{hint}")
                             if ran_any:
                                 total_executed_steps += 1
@@ -498,7 +1090,7 @@ def run_pipeline(
 
             # 发布最终产物（单产物直接保存至同目录，多产物建独立「流水线产出」目录）
             if len(current_files) == 1:
-                orig_ref, final_wk, exact_name = current_files[0]
+                orig_ref, final_wk, exact_name, _meta = current_files[0]
                 published = _publish_pipeline_item(final_wk, out_parent, orig_ref, exact_name, single_mode=True)
                 bridge.update_terminal(f"[√] 流水线全部完成 -> {published.name}")
                 return {
@@ -508,7 +1100,7 @@ def run_pipeline(
                 }
 
             out_dir = new_output_directory(out_parent / "流水线产出")
-            for orig_ref, final_wk, exact_name in current_files:
+            for orig_ref, final_wk, exact_name, _meta in current_files:
                 _publish_pipeline_item(final_wk, out_dir, orig_ref, exact_name, single_mode=False)
             bridge.update_terminal(f"[√] 流水线全部完成，共输出 {len(current_files)} 项产物 -> {out_dir.name}")
             return {

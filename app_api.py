@@ -24,7 +24,7 @@ import bridge
 _logger = logging.getLogger("app_api")
 _ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.4.1"
+APP_VERSION = "2.4.2"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {

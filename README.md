@@ -5,11 +5,11 @@
   <p><strong>面向 Windows 办公场景的本地桌面文档处理工坊</strong>（原名「泉泉的百宝箱」）</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v2.4.1-0ea5e9?style=flat-square" alt="Version v2.4.1" />
+    <img src="https://img.shields.io/badge/Version-v2.4.2-0ea5e9?style=flat-square" alt="Version v2.4.2" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-14b8a6?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Python-3.10%2B-3b82f6?style=flat-square" alt="Python 3.10+" />
     <img src="https://img.shields.io/badge/OCR-PP--OCRv5%2Fv6%20多进程%20%2B%20Tesseract-10b981?style=flat-square" alt="PP-OCRv5/v6 Multiprocess + Tesseract" />
-    <img src="https://img.shields.io/badge/Tests-110%20Passed-22c55e?style=flat-square" alt="110 Tests Passed" />
+    <img src="https://img.shields.io/badge/Tests-113%20Passed-22c55e?style=flat-square" alt="113 Tests Passed" />
     <img src="https://img.shields.io/badge/Privacy-100%25%20本地离线-6366f1?style=flat-square" alt="100% Offline" />
   </p>
 
@@ -47,7 +47,7 @@
   - **多进程页级并发加速**：多页 PDF 自动按 CPU 核心数并发渲染与推理，彻底突破单线程瓶颈；内置 **OpenCV 模糊增强管线**（超分 + 保边去噪 + CLAHE + 非锐化掩模）与 **0.5°~12° 倾斜自动纠偏**，并通过 **PyMuPDF `render_mode=3` 无损透明文本层** 保留原版面清晰度。
 - **PDF 可视化缩略图选页与自动化流水线**
   - `PDF 精准拆分`、`PDF 精准换页` 与 `空白页智能清理` 均支持 **分页按需加载 PDF 缩略图**，可视化点选页码范围或勾选确认要删除的空白页，告别盲猜页码。
-  - 内置 **自动化一键流水线**（提供「Word 固化归档流」「扫描件归档流」「标书装订交付流」「受限扫描件解密识别流」四大预设及自由组合，原生串联 `Office 转 PDF → PDF 转图片 → 图片合成 PDF → AI OCR → 瘦身`），所有中间步骤在隔离临时区流转，绝不污染原目录。
+  - 内置 **自动化一键流水线**（提供「Word 固化归档流」「扫描件归档流」「标书装订交付流」「受限扫描件解密识别流」四大预设及自由组合，原生串联 `Office 转 PDF → PDF 转图片 → 图片合成 PDF → AI OCR → 瘦身`，跨转图/合图自动无损保留原 PDF 目录书签与页内跳转链接），所有中间步骤在隔离临时区流转，绝不污染原目录。
 - **按图片清晰度智能分级压缩**
   - 自动分析 PDF / Word 内每张图片的视觉锐度（Laplacian + Tenengrad）、有效 DPI 与字节密度，自动区分「高清冗余」「普通」「低清保护」三级：高清大图重点瘦身，模糊/低清扫描图重点保护，并具备防膨胀机制。
 - **跨机器开箱即用与原文件绝对安全防护**
@@ -64,7 +64,7 @@
 
 | 工具 | 支持格式 | 核心能力 |
 | :--- | :--- | :--- |
-| **自动化流水线** | `.pdf` / `.doc` / `.docx` / `.xls` / `.xlsx` / 图片（多文件队列 / 文件夹） | 一键串联解密、Office 转 PDF、PDF 转图片、图片合成 PDF、去黑边、清空白、合并、页码/水印、AI OCR、瘦身；隔离临时区运行、原文件零污染 |
+| **自动化流水线** | `.pdf` / `.doc` / `.docx` / `.xls` / `.xlsx` / 图片（多文件队列 / 文件夹） | 一键串联解密、Office 转 PDF、清空白、PDF 转图片、图片合成 PDF（自动保留原书签与页内跳转链接）、去黑边、合并、页码/水印、AI OCR、瘦身；隔离临时区运行、原文件零污染 |
 
 ### 文档处理（11 项）
 
@@ -130,7 +130,7 @@ python main.py
 
 ### 运行自动化回归测试
 
-项目内置 **110 项自动化单元测试**（位于 `tests/` 目录），全面覆盖跨机器 MOTW 解锁与打包配置、WebView2 拖拽直连与文件过滤器、PP-OCRv5/v6 多进程并发/纠偏识别、PDF 合并/水印旋转页覆盖/通用文字提取、自动化流水线、缩略图预览与空白页可视删除、输入路径安全、输出防覆盖保护及前后端契约校验：
+项目内置 **113 项自动化单元测试**（位于 `tests/` 目录），全面覆盖跨机器 MOTW 解锁与打包配置、WebView2 拖拽直连与文件过滤器、PP-OCRv5/v6 多进程并发/纠偏识别、PDF 合并/水印旋转页覆盖/通用文字提取、自动化流水线跨转图无损保留书签与页内链接、缩略图预览与空白页可视删除、输入路径安全、输出防覆盖保护及前后端契约校验：
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -166,7 +166,7 @@ nmdgjh/
 ├─ Ghostscript/            # 内置 Ghostscript 运行时
 ├─ poppler_bin/            # 内置 Poppler 运行时
 ├─ runtime/                # 内置 Tesseract 及中英文语言包（支持 rapidocr_models/ 外置模型）
-├─ tests/                  # 110 项自动化回归测试套件
+├─ tests/                  # 113 项自动化回归测试套件
 ├─ web/                    # 本地桌面前端（Obsidian Aurora Glass 界面与交互）
 ├─ main.py                 # pywebview 桌面入口、freeze_support、MOTW 解锁与拖拽绑定
 ├─ app_api.py              # API 路由、模块按需懒加载、全局/COM 锁、缩略图与环境自检

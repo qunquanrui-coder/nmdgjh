@@ -1019,6 +1019,358 @@ class V240FeaturesTests(unittest.TestCase):
             edgechromium.EdgeChrome.on_script_notify = orig_notify
             edgechromium.EdgeChrome._quanmo_drop_patched = orig_patched
 
+    # ---------- 12. v2.4.2 专项回归（流水线跨 pdf2img -> img2pdf 无损还原书签与页内链接） ----------
+    def test_pipeline_preserves_bookmarks_and_internal_links_across_pdf2img_img2pdf_ocr_compress(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "标书主文档.pdf"
+            doc = fitz.open()
+            for idx, title in enumerate(["目录页", "第一章 总体方案", "第二章 实施计划"], 1):
+                p = doc.new_page(width=595, height=842)
+                img = _make_text_image([f"{title} 泉墨工坊第{idx}页"], size=(900, 260))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                p.insert_image(fitz.Rect(40, 80, 550, 240), stream=buf.getvalue())
+
+            # 正文目录页可点击内部跳转链接 + 安全外部链接 + 危险 javascript 链接（应被过滤）
+            doc[0].insert_link({
+                "kind": fitz.LINK_GOTO,
+                "from": fitz.Rect(60, 120, 320, 150),
+                "page": 1,
+                "to": fitz.Point(72, 260),
+            })
+            doc[0].insert_link({
+                "kind": fitz.LINK_GOTO,
+                "from": fitz.Rect(60, 160, 320, 190),
+                "page": 2,
+                "to": fitz.Point(72, 310),
+            })
+            doc[0].insert_link({
+                "kind": fitz.LINK_URI,
+                "from": fitz.Rect(60, 200, 320, 225),
+                "uri": "https://example.com/tender",
+            })
+            doc[0].insert_link({
+                "kind": fitz.LINK_URI,
+                "from": fitz.Rect(60, 230, 320, 255),
+                "uri": "javascript:alert(1)",
+            })
+
+            # 多级中文书签（含精确 Y 坐标、空容器分组与安全外链）
+            doc.set_toc([
+                [1, "目录", 1, {"kind": fitz.LINK_GOTO, "page": 0, "to": fitz.Point(72, 80)}],
+                [1, "第一章 总体方案", 2, {"kind": fitz.LINK_GOTO, "page": 1, "to": fitz.Point(72, 260)}],
+                [2, "1.1 核心架构", 2, {"kind": fitz.LINK_GOTO, "page": 1, "to": fitz.Point(72, 420)}],
+                [1, "第二章 实施计划", 3, {"kind": fitz.LINK_GOTO, "page": 2, "to": fitz.Point(72, 310)}],
+                [2, "参考分组", -1, {"kind": fitz.LINK_NONE}],
+                [3, "在线说明", -1, {"kind": fitz.LINK_URI, "uri": "https://example.com/help"}],
+            ])
+            doc.save(str(src))
+            doc.close()
+
+            steps = ["pdf2img", "img2pdf", "compress"]
+            if core_ocr.get_shared_rapidocr_engine(use_cls=False) is not None:
+                steps = ["pdf2img", "img2pdf", "ocr", "compress"]
+
+            res = core_pipeline.run_pipeline(
+                str(src),
+                steps,
+                {"p2i_edge": 1200, "p2i_quality": 88, "comp_size": 20, "comp_unit": "MB", "ocr_enhance": "fast"},
+            )
+            self.assertEqual(res["status"], "success", res)
+            out_pdf = Path(res["data"]["output_path"])
+            self.assertTrue(out_pdf.is_file())
+
+            with fitz.open(str(out_pdf)) as out_doc:
+                self.assertEqual(len(out_doc), 3)
+                toc = out_doc.get_toc(simple=False)
+                self.assertEqual(len(toc), 6, f"Expected all 6 bookmarks preserved, got {toc}")
+                self.assertEqual(
+                    [(row[0], row[1], row[2]) for row in toc],
+                    [
+                        (1, "目录", 1),
+                        (1, "第一章 总体方案", 2),
+                        (2, "1.1 核心架构", 2),
+                        (1, "第二章 实施计划", 3),
+                        (2, "参考分组", -1),
+                        (3, "在线说明", -1),
+                    ],
+                )
+                # 校验 Y 坐标大致保留（允许 DPI 取整带来的微小缩放偏差）
+                ch1_to = toc[1][3].get("to")
+                self.assertIsNotNone(ch1_to)
+                self.assertAlmostEqual(ch1_to.y, 260.0, delta=10.0)
+                self.assertEqual(toc[5][3].get("uri"), "https://example.com/help")
+
+                # 校验目录页内部跳转链接与安全外链均已保留，危险 javascript 链接被剔除
+                p0_links = out_doc[0].get_links()
+                goto_pages = sorted(l["page"] for l in p0_links if l.get("kind") == fitz.LINK_GOTO)
+                uris = [l.get("uri") for l in p0_links if l.get("kind") == fitz.LINK_URI]
+                self.assertEqual(goto_pages, [1, 2])
+                self.assertEqual(uris, ["https://example.com/tender"])
+
+                if "ocr" in steps:
+                    full_txt = "".join(p.get_text("text") for p in out_doc)
+                    self.assertIn("泉墨工坊", full_txt)
+
+    def test_pipeline_bookmarks_survive_merge_rmblank_rotated_and_level_jumps(self):
+        with tempfile.TemporaryDirectory() as td:
+            # 1) 两份带书签和页内链接的 PDF 经 pdf2img -> img2pdf -> pdfmerge 后，书签变为子书签且第二份链接自动偏移
+            f1 = Path(td) / "第一册.pdf"
+            f2 = Path(td) / "第二册.pdf"
+
+            d1 = fitz.open()
+            d1.new_page(width=400, height=500).insert_text((30, 50), "Vol1 P1")
+            d1.new_page(width=400, height=500).insert_text((30, 50), "Vol1 P2")
+            d1.set_toc([[1, "第一册总览", 1], [2, "第一册细则", 2]])
+            d1.save(str(f1))
+            d1.close()
+
+            d2 = fitz.open()
+            p_rot = d2.new_page(width=400, height=600)
+            p_rot.set_cropbox(fitz.Rect(20, 30, 380, 570))
+            p_rot.set_rotation(90)
+            d2[0].insert_text((30, 50), "Vol2 Rotated P1")
+            d2.new_page(width=400, height=500).insert_text((30, 50), "Vol2 P2")
+            d2[0].insert_link({"kind": fitz.LINK_GOTO, "from": fitz.Rect(40, 40, 200, 80), "page": 1})
+            d2.set_toc([[1, "第二册横版章", 1], [2, "第二册末页", 2]])
+            d2.save(str(f2))
+            d2.close()
+
+            r_merge = core_pipeline.run_pipeline(
+                [str(f1), str(f2)],
+                ["pdf2img", "img2pdf", "pdfmerge"],
+                {"p2i_edge": 800, "p2i_quality": 85, "merge_name": "合订标书.pdf"},
+            )
+            self.assertEqual(r_merge["status"], "success", r_merge)
+            with fitz.open(r_merge["data"]["output_path"]) as mdoc:
+                self.assertEqual(len(mdoc), 4)
+                toc = mdoc.get_toc(simple=True)
+                self.assertEqual(
+                    toc,
+                    [
+                        [1, "第一册", 1],
+                        [2, "第一册总览", 1],
+                        [3, "第一册细则", 2],
+                        [1, "第二册", 3],
+                        [2, "第二册横版章", 3],
+                        [3, "第二册末页", 4],
+                    ],
+                )
+                # 第二册第 1 页（合并后 index=2）上的内部链接应指向合并后第 4 页（index=3）
+                p2_goto = [l["page"] for l in mdoc[2].get_links() if l.get("kind") == fitz.LINK_GOTO]
+                self.assertEqual(p2_goto, [3])
+
+            # 2) rmblank -> pdf2img -> img2pdf 先清理空白页（自动前移书签）再转图合图，书签保持修正后页码
+            fb = Path(td) / "含空白页文档.pdf"
+            db = fitz.open()
+            db.new_page(width=400, height=500).insert_text((40, 80), "Page 1 Content")
+            db.new_page(width=400, height=500)  # 空白页（第 2 页）
+            db.new_page(width=400, height=500).insert_text((40, 80), "Page 3 Content")
+            db.set_toc([[1, "开头", 1], [1, "结尾", 3]])
+            db.save(str(fb))
+            db.close()
+
+            r_blank = core_pipeline.run_pipeline(
+                str(fb),
+                ["rmblank", "pdf2img", "img2pdf"],
+                {"p2i_edge": 600, "p2i_quality": 85},
+            )
+            self.assertEqual(r_blank["status"], "success", r_blank)
+            with fitz.open(r_blank["data"]["output_path"]) as bdoc:
+                self.assertEqual(len(bdoc), 2)
+                self.assertEqual(bdoc.get_toc(simple=True), [[1, "开头", 1], [1, "结尾", 2]])
+
+            # 3) _restore_pdf_structure 能容错异常跨级书签（如 level 1 -> level 4 或首条 level 3）
+            plain_pdf = Path(td) / "plain.pdf"
+            dp = fitz.open()
+            dp.new_page(width=300, height=400)
+            dp.new_page(width=300, height=400)
+            dp.save(str(plain_pdf))
+            dp.close()
+
+            malformed_snap = {
+                "page_count": 2,
+                "page_sizes": [(300.0, 400.0), (300.0, 400.0)],
+                "toc": [
+                    {"lvl": 3, "title": "首条跨级", "kind": fitz.LINK_GOTO, "page": 1},
+                    {"lvl": 6, "title": "大幅跳级", "kind": fitz.LINK_GOTO, "page": 2},
+                ],
+                "page_links": {},
+            }
+            r_toc, r_lnk = core_pipeline._restore_pdf_structure(plain_pdf, malformed_snap)
+            self.assertEqual((r_toc, r_lnk), (2, 0))
+            with fitz.open(str(plain_pdf)) as pdoc:
+                self.assertEqual(pdoc.get_toc(simple=True), [[1, "首条跨级", 1], [2, "大幅跳级", 2]])
+
+    def test_v242_audit_named_dest_uri_injection_collapse_merge_and_cjk_compress(self):
+        import core_compress
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1) 真实 Word 风格 LINK_NAMED（/Names/Dests、/FitH、/XYZ null Y null）在书签与页内链接中均须完整保留
+            raw_pdf = Path(td) / "raw_word.pdf"
+            word_pdf = Path(td) / "word_named.pdf"
+            d0 = fitz.open()
+            for i in range(3):
+                d0.new_page(width=595, height=842).insert_text((72, 100), f"Page {i + 1}")
+            d0.save(str(raw_pdf))
+            d0.close()
+
+            with fitz.open(str(raw_pdf)) as d:
+                p1_xref, p2_xref = d[1].xref, d[2].xref
+                dests_xref = d.get_new_xref()
+                d.update_object(
+                    dests_xref,
+                    f"<</Names[(_Toc1)[{p1_xref} 0 R/XYZ 72 600 0](_Toc2)[{p2_xref} 0 R/FitH 500]]>>",
+                )
+                names_xref = d.get_new_xref()
+                d.update_object(names_xref, f"<</Dests {dests_xref} 0 R>>")
+                cat = d.pdf_catalog()
+                d.xref_set_key(cat, "Names", f"{names_xref} 0 R")
+
+                a1 = d.get_new_xref()
+                d.update_object(a1, "<</Type/Annot/Subtype/Link/Rect[50 700 300 730]/A<</S/GoTo/D(_Toc1)>>>>")
+                a2 = d.get_new_xref()
+                d.update_object(a2, f"<</Type/Annot/Subtype/Link/Rect[50 650 300 680]/Dest[{p2_xref} 0 R/FitH 500]>>")
+                a3 = d.get_new_xref()
+                d.update_object(a3, f"<</Type/Annot/Subtype/Link/Rect[50 600 300 630]/A<</S/GoTo/D[{p1_xref} 0 R/XYZ null 542 null]>>>>")
+                # 含特殊字符 /Link、未闭合括号与 PDF 动作注入载荷的 URI 链接
+                a4 = d.get_new_xref()
+                d.update_object(
+                    a4,
+                    "<</Type/Annot/Subtype/Link/Rect[50 550 300 580]/A<</S/URI/URI(https://example.com/Link/a\\)b)>>>>",
+                )
+                a5 = d.get_new_xref()
+                d.update_object(
+                    a5,
+                    "<</Type/Annot/Subtype/Link/Rect[50 500 300 530]/A<</S/URI/URI(https://example.com/\\)>>/A<</S/JavaScript/JS\\(alert\\(1\\)\\)>>)>>>>",
+                )
+                d.xref_set_key(d[0].xref, "Annots", f"[{a1} 0 R {a2} 0 R {a3} 0 R {a4} 0 R {a5} 0 R]")
+
+                o_root, o1, o2 = d.get_new_xref(), d.get_new_xref(), d.get_new_xref()
+                d.update_object(o1, f"<</Title(NamedCh1)/Parent {o_root} 0 R/Next {o2} 0 R/Dest(_Toc1)>>")
+                d.update_object(o2, f"<</Title(NamedCh2)/Parent {o_root} 0 R/Prev {o1} 0 R/Dest(_Toc2)>>")
+                d.update_object(o_root, f"<</Type/Outlines/First {o1} 0 R/Last {o2} 0 R/Count 2>>")
+                d.xref_set_key(cat, "Outlines", f"{o_root} 0 R")
+                d.save(str(word_pdf))
+
+            r_w = core_pipeline.run_pipeline(
+                str(word_pdf),
+                ["pdf2img", "img2pdf"],
+                {"p2i_edge": 800, "p2i_quality": 85},
+            )
+            self.assertEqual(r_w["status"], "success", r_w)
+            with fitz.open(r_w["data"]["output_path"]) as wdoc:
+                wtoc = wdoc.get_toc(simple=False)
+                self.assertEqual([(r[0], r[1], r[2]) for r in wtoc], [(1, "NamedCh1", 2), (1, "NamedCh2", 3)])
+                # _Toc1 的 PDF y=600（页高 842）-> 视觉 y=242；_Toc2 的 /FitH 500 -> 视觉 y=342
+                self.assertAlmostEqual(wtoc[0][3]["to"].y, 242.0, delta=10.0)
+                self.assertAlmostEqual(wtoc[1][3]["to"].y, 342.0, delta=10.0)
+
+                wlinks = wdoc[0].get_links()
+                gotos = [l for l in wlinks if l.get("kind") == fitz.LINK_GOTO]
+                uris = [l for l in wlinks if l.get("kind") == fitz.LINK_URI]
+                self.assertEqual(sorted(l["page"] for l in gotos), [1, 1, 2])
+                self.assertEqual(len(uris), 2)
+                self.assertIn("https://example.com/Link/a)b", [l["uri"] for l in uris])
+                # 严禁任何 /JavaScript 或 /Launch 注入动作
+                self.assertTrue(all(l.get("kind") in (fitz.LINK_GOTO, fitz.LINK_URI) for l in wlinks))
+
+            # 校验 _is_safe_uri 拒绝控制字符（含紧跟 :// 之后的 NUL）与空路径协议
+            self.assertFalse(core_pipeline._is_safe_uri("https:"))
+            self.assertFalse(core_pipeline._is_safe_uri("https://\x00foo"))
+            self.assertFalse(core_pipeline._is_safe_uri("https://example.com/\nfoo"))
+            self.assertFalse(core_pipeline._is_safe_uri("https://example.com/\x00foo"))
+
+            # 2) 校验 collapse 语义与 /Type /Outlines 根 /Count 不变负，以及 core_pdf_merge 不丢容器书签不错挂子级
+            col_pdf = Path(td) / "collapse_src.pdf"
+            dc = fitz.open()
+            for i in range(3):
+                dc.new_page(width=400, height=500).insert_text((30, 50), f"C{i+1}")
+            # 注意 set_toc 的 collapse 挂在子节点上表示父节点折叠，配合 collapse=0
+            dc.set_toc(
+                [
+                    [1, "第一章折叠", 1, {"kind": fitz.LINK_GOTO, "page": 0, "to": fitz.Point(40, 120), "bold": True}],
+                    [2, "1.1 子节", 1, {"kind": fitz.LINK_GOTO, "page": 0, "collapse": True}],
+                    [1, "第二章空容器", -1, {"kind": fitz.LINK_NONE}],
+                    [2, "2.1 归属第二章", 2, {"kind": fitz.LINK_GOTO, "page": 1, "to": fitz.Point(40, 220)}],
+                    [2, "2.2 外部链接", -1, {"kind": fitz.LINK_URI, "uri": "https://example.com/spec"}],
+                    [1, "第三章展开", 3, {"kind": fitz.LINK_GOTO, "page": 2}],
+                    [2, "3.1 展开子节", 3, {"kind": fitz.LINK_GOTO, "page": 2}],
+                ],
+                collapse=0,
+            )
+            dc.save(str(col_pdf))
+            dc.close()
+
+            r_col = core_pipeline.run_pipeline(str(col_pdf), ["pdf2img", "img2pdf"], {"p2i_edge": 600, "p2i_quality": 85})
+            self.assertEqual(r_col["status"], "success", r_col)
+            restored_col = Path(r_col["data"]["output_path"])
+            with fitz.open(str(restored_col)) as rdoc:
+                rtoc = rdoc.get_toc(simple=False)
+                self.assertTrue(rtoc[0][3].get("collapse"))
+                self.assertFalse(rtoc[5][3].get("collapse"))
+                # 检查 /Outlines 根节点 /Count 必须为正整数（绝不能为负数或 0）
+                cat_obj = rdoc.xref_object(rdoc.pdf_catalog())
+                m_ol = re.search(r"/Outlines\s+(\d+)\s+0\s+R", cat_obj)
+                self.assertIsNotNone(m_ol)
+                ol_obj = rdoc.xref_object(int(m_ol.group(1)))
+                m_cnt = re.search(r"/Count\s+(-?\d+)", ol_obj)
+                self.assertIsNotNone(m_cnt, ol_obj)
+                self.assertGreater(int(m_cnt.group(1)), 0, ol_obj)
+
+            # 合并 col_pdf + col_pdf 验证容器书签不丢、子节 2.1 不错挂到第一章、外链与 Y 坐标均保留
+            other_pdf = Path(td) / "other.pdf"
+            shutil.copy2(restored_col, other_pdf)
+            r_mg = core_pdf_merge.run_pdf_merge([str(restored_col), str(other_pdf)], "结构合并.pdf", True, 0)
+            self.assertEqual(r_mg["status"], "success", r_mg)
+            with fitz.open(r_mg["data"]["output_path"]) as mgdoc:
+                mgtoc = mgdoc.get_toc(simple=False)
+                # 第一份文档内，第二章空容器必须在 level 2，其子节 2.1 在 level 3，且紧随第二章空容器之后
+                titles_lvls = [(row[0], row[1], row[2]) for row in mgtoc]
+                idx_c2 = titles_lvls.index((2, "第二章空容器", -1))
+                self.assertEqual(titles_lvls[idx_c2 + 1], (3, "2.1 归属第二章", 2))
+                self.assertEqual(titles_lvls[idx_c2 + 2], (3, "2.2 外部链接", -1))
+                self.assertEqual(mgtoc[idx_c2 + 2][3].get("uri"), "https://example.com/spec")
+                self.assertAlmostEqual(mgtoc[idx_c2 + 1][3]["to"].y, 220.0, delta=10.0)
+
+            # 3) 极严苛目标大小压缩含 china-ss 可搜索中文 OCR 层 PDF 时，不得经 Ghostscript 损坏中文检索层
+            ocr_pdf = Path(td) / "searchable_cjk.pdf"
+            do = fitz.open()
+            pg = do.new_page(width=595, height=842)
+            # 写入高熵彩色噪点大图迫使智能模式触发深度压缩路径
+            rng = np.random.default_rng(42)
+            noise = rng.integers(0, 255, size=(1200, 900, 3), dtype=np.uint8)
+            img_buf = io.BytesIO()
+            Image.fromarray(noise).save(img_buf, format="JPEG", quality=95)
+            pg.insert_image(fitz.Rect(0, 0, 595, 842), stream=img_buf.getvalue())
+            pg.insert_text((72, 120), "泉墨工坊可搜索中文检测文本", fontname="china-ss", fontsize=16, render_mode=3)
+            do.set_toc([[1, "中文书签标题", 1]])
+            do.save(str(ocr_pdf))
+            do.close()
+
+            self.assertTrue(core_compress._pdf_has_unembedded_cjk_cid_font(ocr_pdf))
+            orig_ocr_sz = ocr_pdf.stat().st_size
+            # smart_mode=False 直接验证 _pymupdf_deep_compress_pdf_pass 确实生效并大幅压小体积且不损坏中文层
+            r_cmp = core_compress.run_compress(str(ocr_pdf), 80, "KB", False)
+            self.assertEqual(r_cmp["status"], "success", r_cmp)
+            cmp_out = Path(r_cmp["data"]["output_path"])
+            self.assertLess(cmp_out.stat().st_size, orig_ocr_sz * 0.25)
+            with fitz.open(str(cmp_out)) as cdoc:
+                extracted_txt = cdoc[0].get_text("text")
+                self.assertIn("泉墨工坊可搜索中文检测文本", extracted_txt)
+                self.assertEqual(cdoc.get_toc(simple=True), [[1, "中文书签标题", 1]])
+
+            # 4) 纯文字（无图）china-ss PDF 极小目标也不得返回压缩失败 error
+            pure_cjk = Path(td) / "pure_cjk.pdf"
+            dp2 = fitz.open()
+            dp2.new_page(width=595, height=842).insert_text((72, 120), "纯文本中文层", fontname="china-ss", fontsize=16)
+            dp2.save(str(pure_cjk))
+            dp2.close()
+            r_pure = core_compress.run_compress(str(pure_cjk), 1, "KB", True)
+            self.assertEqual(r_pure["status"], "success", r_pure)
+            with fitz.open(r_pure["data"]["output_path"]) as pdoc2:
+                self.assertIn("纯文本中文层", pdoc2[0].get_text("text"))
+
 
 if __name__ == "__main__":
     unittest.main()

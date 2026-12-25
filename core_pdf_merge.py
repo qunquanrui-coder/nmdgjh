@@ -4,12 +4,18 @@ import math
 import re
 import tempfile
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, List, Sequence, Union
+from typing import Any, Dict, List, Sequence, Tuple, Union
 
 import fitz
 
 import bridge
 from safe_output import publish_output
+
+
+_SAFE_MERGE_URI_RE = re.compile(
+    r"^(?:(?:https?|ftp)://[^\s\x00-\x1f\x7f]|(?:mailto|tel):[^\s\x00-\x1f\x7f])[^\x00-\x1f\x7f]*$",
+    re.IGNORECASE,
+)
 
 
 def _natural_key(name: str):
@@ -147,17 +153,64 @@ def run_pdf_merge(
                             page.set_rotation((int(page.rotation or 0) + rot) % 360)
 
                     if add_bookmarks:
-                        merged_toc.append([1, pdf_path.stem, start_page_1based])
+                        merged_toc.append([1, pdf_path.stem, start_page_1based, {"kind": fitz.LINK_GOTO, "page": total_pages}])
                         prev_lvl = 1
+                        parent_stack: List[Tuple[int, bool]] = [(1, False)]
                         try:
-                            src_toc = src_doc.get_toc(simple=True) or []
-                            for lvl, title, pno in src_toc:
-                                if isinstance(pno, int) and 1 <= pno <= page_cnt:
-                                    raw_lvl = max(2, int(lvl) + 1)
-                                    # 保证层级增量不超过 +1，防止 PyMuPDF set_toc 抛 ValueError 丢失全部书签
-                                    clamped_lvl = min(9, prev_lvl + 1, raw_lvl)
-                                    merged_toc.append([clamped_lvl, str(title), total_pages + pno])
-                                    prev_lvl = clamped_lvl
+                            src_toc = src_doc.get_toc(simple=False) or []
+                            for item in src_toc:
+                                if not isinstance(item, (list, tuple)) or len(item) < 3:
+                                    continue
+                                raw_l = item[0]
+                                lvl_i = 1 if isinstance(raw_l, bool) else max(1, int(raw_l or 1))
+                                title = str(item[1] or "")
+                                raw_p = item[2]
+                                pno = -1 if isinstance(raw_p, bool) else int(raw_p)
+                                dest = item[3] if len(item) >= 4 and isinstance(item[3], dict) else {}
+
+                                raw_lvl = max(2, lvl_i + 1)
+                                # 保证层级增量不超过 +1，防止 PyMuPDF set_toc 抛 ValueError 丢失全部书签
+                                clamped_lvl = min(9, prev_lvl + 1, raw_lvl)
+                                prev_lvl = clamped_lvl
+                                while parent_stack and parent_stack[-1][0] >= clamped_lvl:
+                                    parent_stack.pop()
+
+                                default_kind = fitz.LINK_GOTO if 1 <= pno <= page_cnt else fitz.LINK_NONE
+                                kind = dest.get("kind", default_kind)
+                                new_dest: Dict[str, Any] = {}
+                                if kind in (fitz.LINK_GOTO, fitz.LINK_NAMED) and 1 <= pno <= page_cnt:
+                                    new_p = total_pages + pno
+                                    new_dest["kind"] = fitz.LINK_GOTO
+                                    new_dest["page"] = new_p - 1
+                                    if rot == 0 and kind == fitz.LINK_GOTO:
+                                        pt = dest.get("to")
+                                        if pt is not None and hasattr(pt, "x") and hasattr(pt, "y"):
+                                            try:
+                                                px, py = float(pt.x), float(pt.y)
+                                                if math.isfinite(px) and math.isfinite(py):
+                                                    new_dest["to"] = fitz.Point(px, py)
+                                            except (TypeError, ValueError):
+                                                pass
+                                    z = dest.get("zoom")
+                                    if isinstance(z, (int, float)) and not isinstance(z, bool) and math.isfinite(float(z)) and float(z) >= 0.0:
+                                        new_dest["zoom"] = float(z)
+                                    out_p = new_p
+                                elif kind == fitz.LINK_URI and isinstance(dest.get("uri"), str) and _SAFE_MERGE_URI_RE.match(dest["uri"].strip()):
+                                    new_dest["kind"] = fitz.LINK_URI
+                                    new_dest["uri"] = dest["uri"].strip()
+                                    out_p = -1
+                                else:
+                                    new_dest["kind"] = fitz.LINK_NONE
+                                    out_p = -1
+
+                                if parent_stack and parent_stack[-1][1]:
+                                    new_dest["collapse"] = True
+                                for sk in ("bold", "italic", "color"):
+                                    if sk in dest and dest[sk] is not None:
+                                        new_dest[sk] = dest[sk]
+
+                                parent_stack.append((clamped_lvl, dest.get("collapse") is True))
+                                merged_toc.append([clamped_lvl, title, out_p, new_dest])
                         except Exception:
                             pass
 
@@ -168,9 +221,21 @@ def run_pdf_merge(
 
             if add_bookmarks and merged_toc:
                 try:
-                    merged_doc.set_toc(merged_toc)
+                    merged_doc.set_toc(merged_toc, collapse=0)
                 except Exception:
-                    pass
+                    try:
+                        simple_toc = []
+                        s_prev = 0
+                        for row in merged_toc:
+                            p_val = row[2]
+                            if isinstance(p_val, int) and 1 <= p_val <= total_pages:
+                                s_lvl = 1 if s_prev == 0 else max(1, min(s_prev + 1, int(row[0])))
+                                s_prev = s_lvl
+                                simple_toc.append([s_lvl, str(row[1]), p_val])
+                        if simple_toc:
+                            merged_doc.set_toc(simple_toc, collapse=0)
+                    except Exception:
+                        pass
 
             if bridge.is_cancelled():
                 return {"status": "cancelled", "msg": "合并任务已由用户中止"}

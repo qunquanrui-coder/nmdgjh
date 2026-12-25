@@ -1,5 +1,17 @@
 # 更新日志
 
+## v2.4.2
+
+- **自动化流水线跨「PDF 转图片 → 图片合成 PDF」无损保留原 PDF 书签与页内跳转链接**：
+  - [core_pipeline.py](core_pipeline.py)：新增 `_extract_pdf_structure` 与 `_restore_pdf_structure`——在进入 `PDF 转图片`（且后续包含 `图片合成 PDF`）前自动暂存原 PDF 的完整目录书签树（含多级层级、中文标题、精准 Y 坐标、缩放、加粗/斜体/颜色、折叠状态、`LINK_NONE` 分组容器与安全外链）及正文页内跳转链接（完整支持 Word / WPS / Acrobat 导出的 `LINK_NAMED` 命名目标 `/Names/Dests`、`/FitH`、`/Fit`、`/XYZ null Y null` 及常规 `LINK_GOTO` / `LINK_URI`），并在 `图片合成 PDF` 重建后按页面尺寸比例无损回写；严格过滤非法控制字符与不安全协议，并对 `page.insert_link` 的 PDF 字符串元字符及 `/Link` 子串进行转义防注入、防丢链，同时修正 `doc.set_toc` 的 `collapse` 父子传播语义与 `/Outlines` 根 `/Count` 校验。
+  - [web/script.js](web/script.js) & [web/index.html](web/index.html)：将「空白页智能清理」调整至「PDF 转图片」之前执行（兼顾所有既有预设，在转图前直接清除矢量空白页并自动前移书签页码，避免转图后白页变图片被跳过）；优化纯图片勾选空白页清理与步骤顺序冲突提示。
+- **跨步骤全链路书签、链接与可搜索中文 OCR 文本层保真加固**：
+  - [core_compress.py](core_compress.py)：新增未内嵌 CJK CID 字体（`china-ss` / `Song`）检测与 PyMuPDF 原位深度保真压缩兜底，彻底解决 RapidOCR 双层 PDF 在高压力压缩触发 Ghostscript 兜底时中文可搜索文本层被改写为乱码的问题，同时完整保留目录书签与页内链接。
+  - [core_pdf_merge.py](core_pdf_merge.py)：升级为 `get_toc(simple=False)` 合并书签，完整保留 `LINK_NONE` 分组容器、`LINK_URI` 书签、精准跳转坐标及折叠/样式属性，修复跳过空容器书签导致子书签错挂至上一章节的问题。
+  - [core_ocr.py](core_ocr.py)：Tesseract（`ocrmypdf`）`force_ocr=True` 路径增加页内跳转链接暂存与自动补回，防止强制重绘剥离 `/Annots` 目录页链接。
+- **多 Agent 交叉验证与 113 项全量回归**：
+  - 经 3-Agent 独立交叉验证并实机修复 PyMuPDF 空大纲 `m_internal` 判空保护与上述 5 项高危/严重隐患；自动化回归测试扩充至 **113 项全部通过**。
+
 ## v2.4.1
 
 - **修复文件选择按钮无反应缺陷（全工具文件对话框过滤器合规化与兜底重试）**：
