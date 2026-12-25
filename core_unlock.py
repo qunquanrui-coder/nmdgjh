@@ -113,7 +113,7 @@ def run_unlock(path, pwd, allow_empty, keep_suffix, mode, auto_retry):
         proc = None
         last_output = ""
         tmp_base = root.parent if root.is_file() else root
-        with tempfile.TemporaryDirectory(prefix=".unlock-work-", dir=str(tmp_base)) as work_tmp:
+        with tempfile.TemporaryDirectory(prefix=".unlock-work-", dir=str(tmp_base), ignore_cleanup_errors=True) as work_tmp:
             try:
                 args = (targets, pwd, allow_empty, keep_suffix, int(mode), auto_retry, work_tmp)
                 proc = ctx.Process(target=_worker_process_entry, args=(args, q), daemon=True)

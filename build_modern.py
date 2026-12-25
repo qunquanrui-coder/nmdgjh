@@ -16,6 +16,7 @@ pywebview 版稳定打包脚本（Windows / Python 3.10）
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import site
 import subprocess
@@ -52,7 +53,7 @@ APP_DISPLAY_NAME = "泉墨工坊"
 APP_DESCRIPTION = "泉墨工坊 - 本地桌面文档工具箱"
 APP_COMPANY = "qunquanrui-coder"
 APP_COPYRIGHT = "Copyright (c) 2026 qunquanrui-coder. All rights reserved."
-APP_VERSION = os.environ.get("APP_VERSION", "2.3.1")
+APP_VERSION = os.environ.get("APP_VERSION", "2.4.0")
 
 DIST_DIR = ROOT / "dist"
 BUILD_DIR = ROOT / "build"
@@ -92,9 +93,9 @@ def normalize_version(version: str) -> tuple[int, int, int, int]:
     cleaned = version.strip().lstrip("vV")
     parts: list[int] = []
     for part in cleaned.split("."):
-        digits = "".join(ch for ch in part if ch.isdigit())
-        if digits:
-            parts.append(int(digits))
+        m = re.match(r"^\d+", part.strip())
+        if m:
+            parts.append(int(m.group(0)))
 
     while len(parts) < 4:
         parts.append(0)
@@ -206,13 +207,18 @@ def build_pyinstaller_command(dist_dir: Optional[Path] = None) -> list[str]:
         "--specpath",
         str(SPEC_DIR),
 
-        # pywebview
+        # pywebview & pythonnet (.NET Framework / WebView2)
         "--hidden-import=webview",
         "--hidden-import=webview.platforms.winforms",
         "--hidden-import=webview.platforms.edgechromium",
         "--hidden-import=webview.platforms.mshtml",
+        "--hidden-import=clr",
+        "--hidden-import=pythonnet",
+        "--hidden-import=clr_loader",
         "--collect-submodules=webview",
         "--collect-data=webview",
+        "--collect-all=pythonnet",
+        "--collect-all=clr_loader",
 
         # 精简 pywebview 不需要的平台后端
         "--exclude-module=PyQt5",
@@ -251,9 +257,11 @@ def build_pyinstaller_command(dist_dir: Optional[Path] = None) -> list[str]:
         "--hidden-import=pdf2docx",
         "--hidden-import=img2pdf",
         "--hidden-import=pypdf",
+        "--hidden-import=rapidocr",
         "--hidden-import=rapidocr_onnxruntime",
         "--hidden-import=onnxruntime",
         "--hidden-import=yaml",
+        "--hidden-import=omegaconf",
         "--hidden-import=cv2",
         "--hidden-import=numpy",
         "--hidden-import=ocrmypdf",
@@ -263,6 +271,7 @@ def build_pyinstaller_command(dist_dir: Optional[Path] = None) -> list[str]:
 
         "--collect-submodules=pdf2docx",
         "--collect-submodules=pdfminer",
+        "--collect-all=rapidocr",
         "--collect-all=rapidocr_onnxruntime",
         "--collect-all=onnxruntime",
         "--collect-all=shapely",
@@ -282,10 +291,14 @@ def build_pyinstaller_command(dist_dir: Optional[Path] = None) -> list[str]:
         "--hidden-import=core_img2pdf",
         "--hidden-import=core_invoice",
         "--hidden-import=core_ocr",
+        "--hidden-import=core_ocr_extract",
         "--hidden-import=core_pdf2img",
         "--hidden-import=core_pdf2word",
         "--hidden-import=core_pdf_cleaner",
+        "--hidden-import=core_pdf_merge",
         "--hidden-import=core_pdf_replace",
+        "--hidden-import=core_pdf_watermark",
+        "--hidden-import=core_pipeline",
         "--hidden-import=core_split",
         "--hidden-import=core_unlock",
         "--hidden-import=core_word2pdf",
@@ -331,17 +344,61 @@ def copy_web_dir(app_dir: Path) -> None:
     copy_dir(WEB_DIR, app_dir / "web", "web")
 
 
+def write_dotnet_runtime_config(app_dir: Path) -> Path:
+    """
+    写入 .NET Framework 运行配置文件，开启 loadFromRemoteSources，
+    避免用户解压网络下载的 zip 后被 Windows Mark-of-the-Web 拦截 Python.Runtime.dll。
+    """
+    cfg_path = app_dir / f"{APP_NAME}.exe.config"
+    cfg_path.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<configuration>\n'
+        '  <runtime>\n'
+        '    <loadFromRemoteSources enabled="true" />\n'
+        '  </runtime>\n'
+        '</configuration>\n',
+        encoding="utf-8",
+    )
+    log(f"[OK] Wrote .NET runtime config: {cfg_path}")
+    return cfg_path
+
+
 def verify_output(app_dir: Path) -> None:
+    import xml.etree.ElementTree as ET
+
     exe_path = app_dir / f"{APP_NAME}.exe"
     ensure_exists(exe_path, "打包输出 EXE")
+    cfg_path = app_dir / f"{APP_NAME}.exe.config"
+    ensure_exists(cfg_path, ".NET 运行配置文件")
+    ET.fromstring(cfg_path.read_text(encoding="utf-8"))
 
     for src in RUNTIME_DIRS:
         ensure_exists(app_dir / src.name, f"已复制运行时目录 {src.name}")
 
     ensure_exists(app_dir / "web", "web 前端资源")
     ensure_exists(app_dir / "web" / "index.html", "web/index.html")
+    ensure_exists(app_dir / "Ghostscript" / "bin" / "gswin64c.exe", "Ghostscript 主程序")
+
+    internal_dir = app_dir / "_internal"
+    if internal_dir.is_dir():
+        for label, pattern in (
+            ("Python.Runtime.dll (pythonnet)", "Python.Runtime.dll"),
+            ("ClrLoader.dll (clr_loader)", "ClrLoader.dll"),
+            ("WebView2Loader.dll (pywebview)", "WebView2Loader.dll"),
+            ("RapidOCR 配置文件 (config.yaml)", "rapidocr/config.yaml"),
+            ("RapidOCR 模型清单 (default_models.yaml)", "rapidocr/default_models.yaml"),
+        ):
+            found = list(internal_dir.rglob(pattern)) if "/" not in pattern else [internal_dir / pattern]
+            if not any(p.is_file() for p in found):
+                raise FileNotFoundError(f"打包产物缺少关键运行文件 {label}")
+        rapid_onnx = list((internal_dir / "rapidocr" / "models").glob("*.onnx"))
+        if len(rapid_onnx) < 2:
+            raise FileNotFoundError(
+                f"打包产物缺少 RapidOCR 离线 ONNX 模型（期望至少 det+rec 2 个，实际 {len(rapid_onnx)} 个）"
+            )
 
     log(f"[VERIFY] EXE exists: {exe_path}")
+    log("[VERIFY] .NET config, pythonnet/clr_loader/WebView2 & RapidOCR offline ONNX models verified")
     log("[VERIFY] Runtime folders verified")
     log("[VERIFY] Web assets verified")
     log(f"[SUCCESS] 打包完成，可测试 dist/{APP_NAME}/{APP_NAME}.exe")
@@ -376,7 +433,7 @@ def build() -> None:
 
     create_version_file()
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".package-", dir=DIST_DIR) as staging:
+    with tempfile.TemporaryDirectory(prefix=".package-", dir=DIST_DIR, ignore_cleanup_errors=True) as staging:
         cmd = build_pyinstaller_command(Path(staging))
 
         log("\n[START] Running PyInstaller...\n")
@@ -393,6 +450,9 @@ def build() -> None:
 
         log("\n[SYNC] Copy web assets...\n")
         copy_web_dir(app_dir)
+
+        log("\n[CONFIG] Write .NET runtime config...\n")
+        write_dotnet_runtime_config(app_dir)
 
         log("\n[CHECK] Verify package...\n")
         verify_output(app_dir)

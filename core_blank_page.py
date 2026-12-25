@@ -269,7 +269,15 @@ def process_pdf_core(pdf_path: Path) -> Tuple[str, List[int]]:
 
         safe_update_terminal(f"[*] [{pdf_path.name}] 已备份原文件: {backup_path.name}")
         safe_update_terminal(f"[*] [{pdf_path.name}] PDF 保守判空删除页: {', '.join(map(str, deleted_pages))}")
-        os.replace(temp_path, str(pdf_path))
+        try:
+            os.replace(temp_path, str(pdf_path))
+        except Exception:
+            if backup_path is not None and backup_path.exists():
+                try:
+                    backup_path.unlink()
+                except OSError:
+                    pass
+            raise
         return f"已清理 ({len(deleted_pages)}页)", deleted_pages
 
     except Exception as e:
@@ -451,6 +459,7 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
     backup_done = False
     backup_path: Optional[Path] = None
     doc_modified = False
+    com_initialized = False
 
     def ensure_backup() -> bool:
         nonlocal backup_done, backup_path
@@ -466,6 +475,12 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
         return True
 
     try:
+        try:
+            import pythoncom
+            pythoncom.CoInitialize()
+            com_initialized = True
+        except Exception:
+            com_initialized = False
         # Windows 上 Microsoft Word 以可写方式打开文档后会独占文件锁，
         # 必须在 Documents.Open 之前预创建独立备份；若最终未做修改则在 finally 中清理未用备份。
         if not ensure_backup():
@@ -665,6 +680,12 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
                 backup_path.unlink()
             except Exception:
                 pass
+        if com_initialized:
+            try:
+                import pythoncom
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
 
 
 # =========================
@@ -765,3 +786,146 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
     except Exception as e:
         safe_update_terminal(f"❌ 空白页清理任务异常: {e}")
         return {"status": "error", "msg": str(e), "data": None}
+
+
+@bridge.expose
+def preview_pdf_blank_pages(target_path: str, thumb_width: int = 160) -> Dict[str, Any]:
+    """扫描单个 PDF 中的疑似空白页并返回缩略图，供用户可视化勾选确认后再删除。"""
+    import base64
+    import io
+    from PIL import Image
+
+    if fitz is None:
+        return {"status": "error", "msg": "缺少 PyMuPDF 依赖", "data": None}
+    raw = str(target_path or "").strip()
+    if not raw:
+        return {"status": "error", "msg": "请先选择单个 PDF 文件", "data": None}
+    pdf_path = Path(raw).resolve()
+    if not pdf_path.is_file() or pdf_path.suffix.lower() != ".pdf":
+        return {"status": "error", "msg": "空白页可视化预览仅支持单个 PDF 文件", "data": None}
+
+    try:
+        tw = max(80, min(280, int(thumb_width or 160)))
+        with fitz.open(str(pdf_path)) as doc:
+            if getattr(doc, "needs_pass", False):
+                return {"status": "error", "msg": "PDF 已加密，请先解除密码限制", "data": None}
+            total_pages = len(doc)
+            if total_pages == 0:
+                return {"status": "error", "msg": "PDF 不包含任何页面", "data": None}
+
+            candidates = []
+            for i in range(total_pages):
+                if bridge.is_cancelled():
+                    return {"status": "cancelled", "msg": "预览扫描已中止", "data": None}
+                if (i + 1) % 5 == 0 or i == total_pages - 1:
+                    bridge.update_progress(i + 1, total_pages, f"扫描空白页预览 ({i + 1}/{total_pages})")
+                page = doc[i]
+                is_blank, reason = pdf_page_is_blank(page)
+                if is_blank:
+                    pw = max(1.0, float(page.rect.width))
+                    scale = tw / pw
+                    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                    with Image.frombytes("RGB", (pix.width, pix.height), pix.samples) as im:
+                        buf = io.BytesIO()
+                        im.save(buf, format="JPEG", quality=72)
+                        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                    candidates.append({
+                        "page": i + 1,
+                        "reason": reason or "空白页",
+                        "data_url": f"data:image/jpeg;base64,{b64}",
+                    })
+        return {
+            "status": "success",
+            "msg": f"共检测到 {len(candidates)} 个疑似空白页（总计 {total_pages} 页）",
+            "data": {
+                "total_pages": total_pages,
+                "candidates": candidates,
+            },
+        }
+    except Exception as exc:
+        return {"status": "error", "msg": f"预览扫描失败: {exc}", "data": None}
+
+
+@bridge.expose
+def run_rm_blank_selected_pages(target_path: str, pages_to_delete: List[int]) -> Dict[str, Any]:
+    """按用户可视化勾选确认的页码列表精准删除 PDF 空白页（自动创建 .blankbak 独立备份）。"""
+    if fitz is None:
+        return {"status": "error", "msg": "缺少 PyMuPDF 依赖", "data": None}
+    raw = str(target_path or "").strip()
+    if not raw:
+        return {"status": "error", "msg": "请选择目标 PDF 文件", "data": None}
+    pdf_path = Path(raw).resolve()
+    if not pdf_path.is_file() or pdf_path.suffix.lower() != ".pdf":
+        return {"status": "error", "msg": "选中的 PDF 文件无效", "data": None}
+
+    try:
+        selected_set = set()
+        for p in (pages_to_delete or []):
+            if isinstance(p, bool):
+                raise ValueError("页码不能为布尔值")
+            val = int(p)
+            if val >= 1:
+                selected_set.add(val)
+        selected = sorted(selected_set)
+    except (TypeError, ValueError):
+        return {"status": "error", "msg": "页码列表无效", "data": None}
+    if not selected:
+        return {"status": "error", "msg": "请至少勾选 1 个要删除的空白页", "data": None}
+
+    doc = None
+    temp_path = None
+    try:
+        doc = fitz.open(str(pdf_path))
+        if getattr(doc, "needs_pass", False):
+            return {"status": "error", "msg": "PDF 已加密，请先解密", "data": None}
+        total_pages = len(doc)
+        del_set = {p for p in selected if 1 <= p <= total_pages}
+        keep_indices = [i for i in range(total_pages) if (i + 1) not in del_set]
+        if not keep_indices:
+            return {"status": "error", "msg": "不能删除文档的全部页面，至少需保留 1 页", "data": None}
+        if len(keep_indices) == total_pages:
+            return {"status": "success", "msg": "未匹配到可删除页码，原文件未修改", "data": {"output_path": str(pdf_path)}}
+
+        doc.select(keep_indices)
+        fd, temp_path = tempfile.mkstemp(suffix=".pdf", dir=str(pdf_path.parent))
+        os.close(fd)
+        doc.save(temp_path, garbage=2, deflate=True)
+        doc.close()
+        doc = None
+
+        ok, backup_path, backup_err = make_backup_before_overwrite(pdf_path)
+        if not ok:
+            if temp_path and os.path.exists(temp_path):
+                os.remove(temp_path)
+            return {"status": "error", "msg": f"备份原文件失败，已中止删除: {backup_err}", "data": None}
+
+        safe_update_terminal(f"[*] [{pdf_path.name}] 已备份原文件: {backup_path.name}")
+        try:
+            os.replace(temp_path, str(pdf_path))
+        except Exception:
+            if backup_path is not None and backup_path.exists():
+                try:
+                    backup_path.unlink()
+                except OSError:
+                    pass
+            raise
+        removed_count = total_pages - len(keep_indices)
+        safe_update_terminal(f"[√] [{pdf_path.name}] 已按勾选精准删除 {removed_count} 个空白页")
+        return {
+            "status": "success",
+            "msg": f"已精准删除 {removed_count} 个空白页（原文件已备份至 {backup_path.name}）",
+            "data": {"output_path": str(pdf_path)},
+        }
+    except Exception as exc:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+        return {"status": "error", "msg": str(exc), "data": None}
+    finally:
+        if doc is not None:
+            try:
+                doc.close()
+            except Exception:
+                pass

@@ -16,6 +16,8 @@ const VALID_OCR_ENHANCE = new Set(["auto", "blur", "fast"]);
 const VALID_OCR_DPIS = new Set(["150", "220", "300"]);
 
 const PRIMARY_INPUT_BY_VIEW = {
+  pdfwm: "pdfwm-path",
+  ocrextract: "ocrextract-path",
   p2w: "p2w-path",
   rmblank: "rmblank-path",
   pdfclean: "pdfclean-path",
@@ -58,9 +60,33 @@ const PERSISTED_FIELD_IDS = [
   "ocr-enhance",
   "ocr-dpi",
   "ocr-skip-text",
+  "ocr-parallel",
+  "ocr-deskew",
+  "ocr-invert",
+  "pdfmerge-rot",
+  "pdfmerge-bookmarks",
+  "pdfwm-mode",
+  "pdfwm-opacity",
+  "pdfwm-fontsize",
+  "pdfwm-angle",
+  "pdfwm-tiled",
+  "pdfwm-add-pagenum",
+  "pdfwm-skip-first",
+  "pdfwm-pn-pos",
+  "ocrextract-format",
+  "ocrextract-enhance",
+  "ocrextract-dpi",
+  "ocrextract-deskew",
+  "ocrextract-invert",
+  "pipe-comp-mb",
+  "pipe-ocr-enh",
 ];
 
 const TASK_LABELS = {
+  pipeline: "自动化流水线",
+  pdfmerge: "PDF 合并与整理",
+  pdfwm: "PDF 水印与页码",
+  ocrextract: "通用 OCR 文字提取",
   p2w: "PDF 提取 Word",
   rmblank: "空白页智能清理",
   pdfclean: "扫描件去黑边",
@@ -79,6 +105,8 @@ const TASK_LABELS = {
 };
 
 const REQUIRED_PATH_FIELDS = {
+  pdfwm: ["pdfwm-path"],
+  ocrextract: ["ocrextract-path"],
   p2w: ["p2w-path"],
   rmblank: ["rmblank-path"],
   pdfclean: ["pdfclean-path"],
@@ -98,22 +126,60 @@ const REQUIRED_PATH_FIELDS = {
 
 const VIEW_META = {
   dashboard: ["运行概览", "本地文档处理工作台 · 全离线零上传 · 原文件防覆盖保护", ["全离线处理", "原文件防覆盖"]],
-  rmblank: ["空白页智能清理", "自动识别并安全清理 Word / PDF 空白页面", ["Word / PDF", "自动独立备份"]],
+  pipeline: ["自动化流水线", "将去黑边、OCR、合并、页码与瘦身串联为一气呵成的离线工作流", ["隔离临时区", "原文件零污染"]],
+  pdfmerge: ["PDF 合并与整理", "跨目录多选 PDF 自由排序合并，自动按文件名生成并保留目录书签", ["自由拖拽排序", "自动书签"]],
+  pdfwm: ["PDF 水印与页码", "中文抗锯齿斜角文字水印、透明印章水印与自动页码装订", ["旋转页精准适配", "防覆盖安全输出"]],
+  ocrextract: ["通用 OCR 文字提取", "批量识别图片与扫描 PDF，一键导出 TXT / Markdown / Word 并支持在线复制", ["PP-OCRv5/v6 AI", "模糊增强"]],
+  rmblank: ["空白页智能清理", "自动识别并安全清理 Word / PDF 空白页面，支持 PDF 缩略图勾选确认", ["Word / PDF", "缩略图复核", "自动独立备份"]],
   pdfclean: ["扫描件去黑边", "基于 OpenCV 轮廓分析智能识别并遮盖扫描仪黑边", ["PDF 扫描件", "边界不确定自动保底"]],
-  pdfreplace: ["PDF 精准换页", "指定页码或按文件名映射替换，自动保留目录与内链", ["支持批量", "保留书签与链接"]],
+  pdfreplace: ["PDF 精准换页", "指定页码、缩略图点选或文件名映射替换，自动保留目录与内链", ["缩略图选页", "保留书签与链接"]],
   p2w: ["PDF 提取 Word", "支持可编辑排版还原与纯图高保真双模式", ["单文件 / 文件夹", "防覆盖安全输出"]],
-  split: ["PDF 精准拆分", "定长拆分、平均拆分与精准页码范围提取", ["五级容错打开", "独立输出目录"]],
+  split: ["PDF 精准拆分", "定长拆分、平均拆分与缩略图可视范围提取", ["缩略图选页", "五级容错打开"]],
   wsplit: ["Word 目录拆解", "极速扫描大纲标题层级并一键无损拆分为独立文档", ["保留排版样式", "推荐层级自动定位"]],
   wmerge: ["Word 批量合并", "按自然数字顺序批量合并多个 Word 文档", ["自然排序", "禁用宏安全模式"]],
   unlock: ["PDF 权限解密", "子进程隔离执行，安全解除打印、复制及编辑限制", ["支持批量", "独立进程隔离"]],
   comp: ["文档极限瘦身", "按单图清晰度智能分级压缩，高清多压、低清保护", ["PDF / Word", "智能分级 + 防膨胀"]],
-  ocr: ["PDF OCR 增强", "离线高精度中英文 OCR，支持模糊扫描件图像增强，无损嵌入透明可搜索文本层", ["RapidOCR AI 引擎", "模糊增强", "原版面无损"]],
+  ocr: ["PDF OCR 增强", "PP-OCRv5/v6 多进程页级并发 + OpenCV 模糊/纠偏增强，无损嵌入透明文本层", ["PP-OCRv5/v6 多进程", "自动纠偏", "原版面无损"]],
   i2p: ["图像转 PDF", "按自然数字顺序合并图片生成高保真 PDF", ["支持 7 种格式", "透明 PNG 补白"]],
   w2p: ["Office 转 PDF", "调用本地 Office 原生引擎批量导出 Word / Excel", ["Word / Excel", "支持 PDF/A"]],
   p2i: ["PDF 转图片", "遵循裁剪框与旋转角度精准渲染为高清 JPG", ["真实 DPI 写入", "独立目录输出"]],
   inv: ["发票自动提取", "解析电子发票与 OCR 扫描件并去重汇总为 Excel", ["支持红字负发票", "自动去重"]],
   diff: ["文档差异比对", "深度比对 Word 段落表格或 Excel 数值与公式差异", ["Word / Excel", "公式纯文本安全输出"]],
 };
+
+const fileQueues = {
+  pdfmerge: [],
+  pipeline: [],
+};
+
+const thumbStates = {
+  split: { path: "", startPage: 1, limit: 24, totalPages: 0, selected: [], reqToken: 0 },
+  pdfreplace: { path: "", startPage: 1, limit: 24, totalPages: 0, selected: new Set(), reqToken: 0 },
+  rmblank: { path: "", candidates: [], selected: new Set(), reqToken: 0 },
+};
+
+const PIPELINE_STEP_ORDER = ["unlock", "word2pdf", "pdfclean", "rmblank", "pdfmerge", "watermark", "ocr", "compress"];
+const PIPELINE_STEP_LABELS = {
+  unlock: "PDF 权限解密",
+  word2pdf: "Office 转 PDF",
+  pdfclean: "扫描件去黑边",
+  rmblank: "空白页智能清理",
+  pdfmerge: "PDF 合并整理",
+  watermark: "页码 / 水印装订",
+  ocr: "RapidOCR AI 增强",
+  compress: "文档极限瘦身",
+};
+const PIPELINE_PRESETS = {
+  scan_archive: ["pdfclean", "ocr", "compress"],
+  tender_delivery: ["word2pdf", "rmblank", "pdfmerge", "watermark", "compress"],
+  unlock_ocr: ["unlock", "ocr"],
+};
+let pipelineActiveSteps = new Set(["pdfclean", "ocr", "compress"]);
+
+let cmdPaletteActiveIdx = 0;
+let cmdPaletteItems = [];
+let favoriteViews = new Set();
+let recentViews = [];
 
 const OCR_ENHANCE_HINTS = {
   auto: "自动检测清晰度，模糊页智能二次修复择优",
@@ -363,14 +429,23 @@ function showResultBanner(status, message, openPath, relayPath = "") {
 function relayOutputToTool(selectEl) {
   const targetView = selectEl?.value;
   if (!targetView || !lastRelayPath) return;
-  const inputId = PRIMARY_INPUT_BY_VIEW[targetView];
-  if (!inputId) return;
 
   const navItem = document.querySelector(`.nav-item[data-view="${targetView}"]`);
   switchView(targetView, navItem);
+
+  if (targetView === "pdfmerge" || targetView === "pipeline") {
+    appendPathsToQueue(targetView, [lastRelayPath]);
+    selectEl.value = "";
+    showToast(`已将输出加入「${TASK_LABELS[targetView] || targetView}」队列`, "info");
+    return;
+  }
+
+  const inputId = PRIMARY_INPUT_BY_VIEW[targetView];
+  if (!inputId) return;
   const inputEl = document.getElementById(inputId);
   if (inputEl) {
     inputEl.value = lastRelayPath;
+    onPathInputChanged(inputId);
     inspectPathForInput(inputId, lastRelayPath);
     if (targetView === "wsplit") {
       analyzeWordOutlinePath(lastRelayPath);
@@ -470,7 +545,7 @@ function updateGlobalRunningState() {
   } else {
     bar.classList.remove("busy");
     textEl.textContent = "本地引擎已就绪";
-    countEl.textContent = "15 工具";
+    countEl.textContent = "19 工具";
   }
 }
 
@@ -478,12 +553,16 @@ function updateGlobalRunningState() {
 function applyTheme(theme) {
   const isLight = theme === "light";
   document.body.classList.toggle("theme-light", isLight);
+  const btn = document.getElementById("theme-toggle-btn");
   const label = document.getElementById("theme-toggle-label");
+  const nextLabel = isLight ? "深色模式" : "浅色模式";
   if (label) {
-    label.textContent = isLight ? "深色模式" : "浅色模式";
-  } else {
-    const btn = document.getElementById("theme-toggle-btn");
-    if (btn) btn.textContent = isLight ? "深色模式" : "浅色模式";
+    label.textContent = nextLabel;
+  } else if (btn) {
+    btn.textContent = nextLabel;
+  }
+  if (btn) {
+    btn.title = `切换${nextLabel}`;
   }
   try {
     localStorage.setItem("qq_toolbox_theme", isLight ? "light" : "dark");
@@ -572,6 +651,14 @@ function syncOcrUI() {
   if (rapidOpts) rapidOpts.classList.toggle("muted-for-tesseract", isTesseract);
   if (tessNote) tessNote.classList.toggle("visible", isTesseract);
 
+  ["ocr-parallel", "ocr-deskew", "ocr-invert"].forEach((id) => {
+    const cb = document.getElementById(id);
+    if (!cb) return;
+    cb.disabled = isTesseract;
+    const pill = cb.closest(".checkbox-pill");
+    if (pill) pill.classList.toggle("disabled-opt", isTesseract);
+  });
+
   const hintEl = document.getElementById("ocr-enhance-hint");
   if (hintEl) {
     hintEl.textContent = OCR_ENHANCE_HINTS[enhance] || OCR_ENHANCE_HINTS.auto;
@@ -607,6 +694,9 @@ function selectOcrDpi(dpi) {
 // ==================== 视图切换 & 表单联动 ====================
 function switchView(viewId, element) {
   currentViewId = viewId;
+  if (viewId && viewId !== "dashboard") {
+    recordRecentView(viewId);
+  }
   document.querySelectorAll(".tool-view").forEach((v) => v.classList.remove("active"));
   document.querySelectorAll(".nav-item").forEach((i) => i.classList.remove("active"));
 
@@ -719,6 +809,13 @@ function clearField(id) {
     const endEl = document.getElementById("split-end");
     if (startEl) startEl.removeAttribute("max");
     if (endEl) endEl.removeAttribute("max");
+    resetThumbState("split");
+  }
+  if (id === "pdfreplace-target") {
+    resetThumbState("pdfreplace");
+  }
+  if (id === "rmblank-path") {
+    resetThumbState("rmblank");
   }
   if (id === "wsplit-path") {
     outlineRequestToken += 1;
@@ -786,6 +883,977 @@ async function inspectPathForInput(inputId, pathStr) {
   }
 }
 
+// ==================== 侧边栏折叠、命令面板、多文件队列、缩略图与流水线 ====================
+function applySidebarCollapsed(collapsed) {
+  const sidebar = document.getElementById("app-sidebar");
+  if (!sidebar) return;
+  sidebar.classList.toggle("collapsed", Boolean(collapsed));
+  try {
+    localStorage.setItem("qq_toolbox_sidebar_collapsed", collapsed ? "1" : "0");
+  } catch (_) {}
+}
+
+function toggleSidebarCollapse() {
+  const sidebar = document.getElementById("app-sidebar");
+  if (!sidebar) return;
+  applySidebarCollapsed(!sidebar.classList.contains("collapsed"));
+}
+
+function loadNavHistoryAndFavorites() {
+  try {
+    const favRaw = localStorage.getItem("qq_toolbox_favorites_v1");
+    if (favRaw) {
+      const parsed = JSON.parse(favRaw);
+      if (Array.isArray(parsed)) favoriteViews = new Set(parsed.map(String));
+    }
+    const recRaw = localStorage.getItem("qq_toolbox_recent_v1");
+    if (recRaw) {
+      const parsed = JSON.parse(recRaw);
+      if (Array.isArray(parsed)) recentViews = parsed.map(String).slice(0, 8);
+    }
+  } catch (_) {}
+}
+
+function recordRecentView(viewId) {
+  recentViews = [viewId, ...recentViews.filter((v) => v !== viewId)].slice(0, 8);
+  try {
+    localStorage.setItem("qq_toolbox_recent_v1", JSON.stringify(recentViews));
+  } catch (_) {}
+}
+
+function toggleFavoriteView(viewId, ev) {
+  if (ev) ev.stopPropagation();
+  if (favoriteViews.has(viewId)) favoriteViews.delete(viewId);
+  else favoriteViews.add(viewId);
+  try {
+    localStorage.setItem("qq_toolbox_favorites_v1", JSON.stringify(Array.from(favoriteViews)));
+  } catch (_) {}
+  renderCommandPalette(document.getElementById("cmd-palette-input")?.value || "");
+}
+
+function getAllToolEntries() {
+  const entries = [];
+  document.querySelectorAll("#nav-menu .nav-item[data-view]").forEach((el) => {
+    const view = el.getAttribute("data-view");
+    const label = el.querySelector(".nav-label")?.textContent?.trim() || view;
+    const keywords = el.getAttribute("data-keywords") || "";
+    const desc = (VIEW_META[view] && VIEW_META[view][1]) || "";
+    entries.push({ view, label, keywords, desc });
+  });
+  return entries;
+}
+
+function openCommandPalette() {
+  const backdrop = document.getElementById("cmd-palette-backdrop");
+  const input = document.getElementById("cmd-palette-input");
+  if (!backdrop || !input) return;
+  backdrop.classList.add("visible");
+  input.value = "";
+  cmdPaletteActiveIdx = 0;
+  renderCommandPalette("");
+  setTimeout(() => input.focus(), 20);
+}
+
+function closeCommandPalette() {
+  const backdrop = document.getElementById("cmd-palette-backdrop");
+  if (backdrop) backdrop.classList.remove("visible");
+}
+
+function renderCommandPalette(query) {
+  const listEl = document.getElementById("cmd-palette-list");
+  if (!listEl) return;
+  const q = String(query || "").trim().toLowerCase();
+  const all = getAllToolEntries();
+
+  let filtered = all.filter((item) => {
+    if (!q) return true;
+    return (
+      item.label.toLowerCase().includes(q) ||
+      item.keywords.toLowerCase().includes(q) ||
+      item.desc.toLowerCase().includes(q) ||
+      item.view.toLowerCase().includes(q)
+    );
+  });
+
+  // 排序：收藏优先 -> 最近使用优先 -> 原顺序
+  filtered.sort((a, b) => {
+    const fa = favoriteViews.has(a.view) ? 0 : 1;
+    const fb = favoriteViews.has(b.view) ? 0 : 1;
+    if (fa !== fb) return fa - fb;
+    const ra = recentViews.indexOf(a.view);
+    const rb = recentViews.indexOf(b.view);
+    if (ra !== rb) {
+      if (ra === -1) return 1;
+      if (rb === -1) return -1;
+      return ra - rb;
+    }
+    return 0;
+  });
+
+  cmdPaletteItems = filtered;
+  if (cmdPaletteActiveIdx >= filtered.length) cmdPaletteActiveIdx = Math.max(0, filtered.length - 1);
+
+  listEl.textContent = "";
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "file-queue-empty";
+    empty.textContent = "未找到匹配工具，请尝试其他关键词";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = idx === cmdPaletteActiveIdx ? "cmd-palette-item active" : "cmd-palette-item";
+    row.onclick = () => {
+      closeCommandPalette();
+      openDashboardTool(item.view);
+    };
+    row.onmouseenter = () => {
+      cmdPaletteActiveIdx = idx;
+      listEl.querySelectorAll(".cmd-palette-item").forEach((n, i) => n.classList.toggle("active", i === idx));
+    };
+
+    const left = document.createElement("div");
+    left.className = "cmd-item-left";
+    const strong = document.createElement("strong");
+    strong.textContent = item.label;
+    const sub = document.createElement("span");
+    sub.textContent = item.desc;
+    left.appendChild(strong);
+    left.appendChild(sub);
+
+    const starBtn = document.createElement("button");
+    starBtn.type = "button";
+    const isFav = favoriteViews.has(item.view);
+    starBtn.className = isFav ? "cmd-fav-btn favored" : "cmd-fav-btn";
+    starBtn.title = isFav ? "取消收藏" : "收藏到置顶";
+    starBtn.textContent = isFav ? "★" : "☆";
+    starBtn.onclick = (e) => toggleFavoriteView(item.view, e);
+
+    row.appendChild(left);
+    row.appendChild(starBtn);
+    listEl.appendChild(row);
+  });
+}
+
+function updateCmdPaletteActiveVisual() {
+  const listEl = document.getElementById("cmd-palette-list");
+  if (!listEl) return;
+  const rows = listEl.querySelectorAll(".cmd-palette-item");
+  rows.forEach((n, i) => {
+    const isAct = i === cmdPaletteActiveIdx;
+    n.classList.toggle("active", isAct);
+    if (isAct && typeof n.scrollIntoView === "function") {
+      n.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+function getPathBasename(p) {
+  const cleaned = String(p || "").trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return "";
+  return cleaned.split(/[\\/]/).pop() || cleaned;
+}
+
+function normalizeQueuePathKey(p) {
+  return String(p || "").trim().replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
+}
+
+function setGridMessage(grid, message) {
+  if (!grid) return;
+  grid.textContent = "";
+  const div = document.createElement("div");
+  div.className = "file-queue-empty";
+  div.style.gridColumn = "1 / -1";
+  div.textContent = String(message || "");
+  grid.appendChild(div);
+}
+
+function onPathInputChanged(inputId) {
+  if (inputId === "split-path") resetThumbState("split");
+  else if (inputId === "pdfreplace-target") resetThumbState("pdfreplace");
+  else if (inputId === "rmblank-path") resetThumbState("rmblank");
+}
+
+function resetThumbState(viewKey) {
+  const st = thumbStates[viewKey];
+  if (!st) return;
+  st.reqToken += 1;
+  st.path = "";
+  if (viewKey === "split") {
+    st.startPage = 1;
+    st.totalPages = 0;
+    st.selected = [];
+  } else if (viewKey === "pdfreplace") {
+    st.startPage = 1;
+    st.totalPages = 0;
+    st.selected = new Set();
+  } else if (viewKey === "rmblank") {
+    st.candidates = [];
+    st.selected = new Set();
+  }
+  const grid = document.getElementById(`thumb-grid-${viewKey}`);
+  if (grid) grid.textContent = "";
+  closeThumbDrawer(viewKey);
+}
+
+function resetTaskProgressAndStopBtn() {
+  if (runningTasks.size !== 0) return;
+  update_progress(0, 0, "");
+  if (stopBtnResetTimer) {
+    clearTimeout(stopBtnResetTimer);
+    stopBtnResetTimer = null;
+  }
+  const stopBtn = document.getElementById("stop-task-btn");
+  if (stopBtn) {
+    stopBtn.disabled = false;
+    stopBtn.textContent = "停止任务";
+  }
+}
+
+// ---------- 多文件队列管理（PDF 合并 / 自动化流水线） ----------
+const KNOWN_NON_DOC_FILE_EXT_RE = /\.(txt|md|csv|json|xml|yaml|yml|ini|cfg|log|jpg|jpeg|png|gif|bmp|webp|tif|tiff|svg|ico|heic|mp3|mp4|wav|avi|mov|mkv|zip|rar|7z|tar|gz|exe|dll|msi|bat|cmd|ps1|sh|py|js|ts|html|htm|css|ppt|pptx|rtf|wps|et|dps|epub|mobi)$/i;
+
+function appendPathsToQueue(queueId, paths, options = {}) {
+  const list = fileQueues[queueId];
+  if (!Array.isArray(list)) return 0;
+  const isFolder = Boolean(options && options.isFolder);
+  const existing = new Set(list.map(normalizeQueuePathKey));
+  const officeExtRe = /\.(docx|doc|xlsx|xls)$/i;
+  let added = 0;
+  let skipped = 0;
+
+  (paths || []).forEach((raw) => {
+    const p = String(raw || "").trim();
+    if (!p) return;
+    if (!isFolder) {
+      const base = getPathBasename(p);
+      // 仅过滤已知的非支持文件后缀，彻底避免误杀含小数点的文件夹（如 2026.05、项目.v2）
+      const looksLikeUnsupportedFile =
+        KNOWN_NON_DOC_FILE_EXT_RE.test(base) ||
+        (queueId === "pdfmerge" && officeExtRe.test(base));
+      if (looksLikeUnsupportedFile) {
+        skipped += 1;
+        return;
+      }
+    }
+    const key = normalizeQueuePathKey(p);
+    if (!existing.has(key)) {
+      existing.add(key);
+      list.push(p);
+      added += 1;
+    }
+  });
+  renderFileQueue(queueId);
+  if (skipped > 0 && added === 0) {
+    showToast(
+      queueId === "pdfmerge" ? "已忽略非 PDF 文件（仅支持 PDF 或文件夹）" : "已忽略不支持的文件格式（仅支持 PDF / Office）",
+      "warning"
+    );
+  }
+  return added;
+}
+
+function renderFileQueue(queueId) {
+  const list = fileQueues[queueId] || [];
+  const listEl = document.getElementById(`queue-list-${queueId}`);
+  const countEl = document.getElementById(`${queueId}-count`);
+  if (countEl) countEl.textContent = `(${list.length} 份)`;
+  if (!listEl) return;
+
+  listEl.textContent = "";
+  if (list.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "file-queue-empty";
+    empty.textContent =
+      queueId === "pdfmerge"
+        ? "暂无文件：点击上方添加多个 PDF，或直接将多个 PDF 拖入窗口"
+        : "点击上方添加 PDF / Word / Excel，或直接拖入多份文档";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  list.forEach((p, idx) => {
+    const row = document.createElement("div");
+    row.className = "file-queue-item";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "file-queue-name";
+    nameEl.title = p;
+    nameEl.textContent = `${idx + 1}. ${p.split(/[\\/]/).pop() || p}`;
+
+    const actions = document.createElement("div");
+    actions.className = "file-queue-actions";
+
+    const upBtn = document.createElement("button");
+    upBtn.type = "button";
+    upBtn.className = "queue-mini-btn";
+    upBtn.textContent = "↑";
+    upBtn.disabled = idx === 0;
+    upBtn.onclick = () => moveQueueItem(queueId, idx, -1);
+
+    const dnBtn = document.createElement("button");
+    dnBtn.type = "button";
+    dnBtn.className = "queue-mini-btn";
+    dnBtn.textContent = "↓";
+    dnBtn.disabled = idx === list.length - 1;
+    dnBtn.onclick = () => moveQueueItem(queueId, idx, 1);
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "queue-mini-btn";
+    rmBtn.textContent = "✕";
+    rmBtn.onclick = () => removeQueueItem(queueId, idx);
+
+    actions.appendChild(upBtn);
+    actions.appendChild(dnBtn);
+    actions.appendChild(rmBtn);
+    row.appendChild(nameEl);
+    row.appendChild(actions);
+    listEl.appendChild(row);
+  });
+}
+
+async function addFilesToQueue(queueId, fileFilter) {
+  try {
+    let paths = await invoke("ask_files", fileFilter || "");
+    if (paths && typeof paths === "object" && !Array.isArray(paths) && Array.isArray(paths.data)) {
+      paths = paths.data;
+    }
+    if (!Array.isArray(paths) || paths.length === 0) return;
+    const added = appendPathsToQueue(queueId, paths);
+    if (added > 0) showToast(`已添加 ${added} 个文件到队列`, "info");
+  } catch (err) {
+    console.error(err);
+    showToast("选择多个文件失败", "error");
+  }
+}
+
+async function addFolderToQueue(queueId) {
+  try {
+    let p = await invoke("ask_folder");
+    if (p && typeof p === "object" && p.data) p = p.data;
+    if (!p || typeof p !== "string") return;
+    const added = appendPathsToQueue(queueId, [p], { isFolder: true });
+    if (added > 0) showToast(`已添加文件夹: ${getPathBasename(p)}`, "info");
+  } catch (err) {
+    console.error(err);
+    showToast("选择文件夹失败", "error");
+  }
+}
+
+function removeQueueItem(queueId, idx) {
+  const list = fileQueues[queueId];
+  if (!Array.isArray(list) || idx < 0 || idx >= list.length) return;
+  list.splice(idx, 1);
+  renderFileQueue(queueId);
+}
+
+function moveQueueItem(queueId, idx, delta) {
+  const list = fileQueues[queueId];
+  const target = idx + delta;
+  if (!Array.isArray(list) || target < 0 || target >= list.length) return;
+  const tmp = list[idx];
+  list[idx] = list[target];
+  list[target] = tmp;
+  renderFileQueue(queueId);
+}
+
+function clearFileQueue(queueId) {
+  if (!Array.isArray(fileQueues[queueId])) return;
+  fileQueues[queueId] = [];
+  renderFileQueue(queueId);
+}
+
+// ---------- PDF 可视化缩略图选页（拆分 / 换页 / 空白页复核） ----------
+function formatCompactPageList(nums) {
+  const sorted = Array.from(new Set(nums)).sort((a, b) => a - b);
+  if (sorted.length === 0) return "";
+  const parts = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i] === prev + 1) {
+      prev = sorted[i];
+    } else {
+      parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+      start = sorted[i];
+      prev = sorted[i];
+    }
+  }
+  parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+  return parts.join(",");
+}
+
+function closeThumbDrawer(viewKey) {
+  const drawer = document.getElementById(`thumb-drawer-${viewKey}`);
+  if (drawer) drawer.classList.remove("visible");
+}
+
+function clearThumbSelection(viewKey) {
+  const st = thumbStates[viewKey];
+  if (!st) return;
+  if (viewKey === "split") {
+    st.selected = [];
+    const startEl = document.getElementById("split-start");
+    const endEl = document.getElementById("split-end");
+    if (startEl) startEl.value = "1";
+    if (endEl) endEl.value = String(st.totalPages || 1);
+    const infoEl = document.getElementById("thumb-info-split");
+    if (infoEl) {
+      infoEl.textContent = st.totalPages
+        ? `点击两页缩略图自动填入起止页范围（共 ${st.totalPages} 页）`
+        : "点击两页缩略图自动填入起止页范围（自动切至范围提取模式）";
+    }
+  } else if (st.selected instanceof Set) {
+    st.selected.clear();
+  }
+  if (viewKey === "pdfreplace") {
+    const pagesInput = document.getElementById("pdfreplace-pages");
+    if (pagesInput) pagesInput.value = "";
+    const infoEl = document.getElementById("thumb-info-pdfreplace");
+    if (infoEl && st.totalPages) {
+      infoEl.textContent = `点击下方缩略图勾选目标页（共 ${st.totalPages} 页）`;
+    }
+  }
+  updateThumbSelectionClasses(viewKey);
+}
+
+function updateThumbSelectionClasses(viewKey) {
+  const grid = document.getElementById(`thumb-grid-${viewKey}`);
+  const st = thumbStates[viewKey];
+  if (!grid || !st) return;
+  grid.querySelectorAll(".thumb-card[data-page]").forEach((card) => {
+    const pno = parseInt(card.getAttribute("data-page"), 10);
+    let isSel = false;
+    if (viewKey === "split") {
+      if (st.selected.length === 1) isSel = pno === st.selected[0];
+      else if (st.selected.length >= 2) {
+        const lo = Math.min(st.selected[0], st.selected[1]);
+        const hi = Math.max(st.selected[0], st.selected[1]);
+        isSel = pno >= lo && pno <= hi;
+      }
+    } else if (st.selected instanceof Set) {
+      isSel = st.selected.has(pno);
+    }
+    card.classList.toggle("selected", isSel);
+  });
+}
+
+function toggleThumbSelect(viewKey, pageNo) {
+  const st = thumbStates[viewKey];
+  if (!st) return;
+
+  if (viewKey === "split") {
+    if (st.selected.length === 0 || st.selected.length >= 2) {
+      st.selected = [pageNo];
+    } else {
+      st.selected = [st.selected[0], pageNo];
+    }
+    const lo = Math.min(...st.selected);
+    const hi = Math.max(...st.selected);
+    const modeEl = document.getElementById("split-mode");
+    const startEl = document.getElementById("split-start");
+    const endEl = document.getElementById("split-end");
+    if (modeEl) modeEl.value = "extract";
+    toggleSplitInputs();
+    if (startEl) startEl.value = String(lo);
+    if (endEl) endEl.value = String(hi);
+    const infoEl = document.getElementById("thumb-info-split");
+    if (infoEl) infoEl.textContent = `已选提取范围：第 ${lo} ~ ${hi} 页（共 ${st.totalPages} 页）`;
+  } else if (viewKey === "pdfreplace") {
+    if (st.selected.has(pageNo)) st.selected.delete(pageNo);
+    else st.selected.add(pageNo);
+    const autoNameEl = document.getElementById("pdfreplace-auto-name");
+    if (autoNameEl && autoNameEl.checked) {
+      autoNameEl.checked = false;
+      syncPdfReplaceUI();
+    }
+    const pagesInput = document.getElementById("pdfreplace-pages");
+    const formatted = formatCompactPageList(Array.from(st.selected));
+    if (pagesInput) pagesInput.value = formatted;
+    const infoEl = document.getElementById("thumb-info-pdfreplace");
+    if (infoEl) {
+      infoEl.textContent = formatted
+        ? `已勾选目标页：${formatted}（共 ${st.totalPages} 页）`
+        : `点击下方缩略图勾选目标页（共 ${st.totalPages} 页）`;
+    }
+  } else if (viewKey === "rmblank") {
+    if (st.selected.has(pageNo)) st.selected.delete(pageNo);
+    else st.selected.add(pageNo);
+    const infoEl = document.getElementById("thumb-info-rmblank");
+    if (infoEl) {
+      infoEl.textContent = `已勾选 ${st.selected.size}/${st.candidates.length} 个空白页待删除`;
+    }
+  }
+  updateThumbSelectionClasses(viewKey);
+}
+
+async function loadThumbBatch(viewKey, startPage) {
+  const st = thumbStates[viewKey];
+  const drawer = document.getElementById(`thumb-drawer-${viewKey}`);
+  const grid = document.getElementById(`thumb-grid-${viewKey}`);
+  const infoEl = document.getElementById(`thumb-info-${viewKey}`);
+  if (!st || !drawer || !grid) return;
+
+  const prevStart = st.startPage;
+  st.startPage = startPage;
+  const token = ++st.reqToken;
+  drawer.classList.add("visible");
+  setGridMessage(grid, "正在渲染页面缩略图...");
+
+  try {
+    const res = await invoke("render_pdf_thumbnails", st.path, startPage, st.limit, 160);
+    if (token !== st.reqToken) return;
+    if (!res || res.status !== "success" || !res.data) {
+      st.startPage = prevStart;
+      setGridMessage(grid, res?.msg || "无法加载缩略图");
+      showToast(res?.msg || "无法加载缩略图", "warning");
+      return;
+    }
+
+    st.startPage = res.data.start_page;
+    st.totalPages = res.data.total_pages;
+    if (infoEl) {
+      infoEl.textContent = `当前显示第 ${res.data.start_page}-${res.data.end_page} 页 / 共 ${res.data.total_pages} 页`;
+    }
+
+    grid.textContent = "";
+    (res.data.thumbnails || []).forEach((item) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "thumb-card";
+      card.setAttribute("data-page", String(item.page));
+      card.onclick = () => toggleThumbSelect(viewKey, item.page);
+
+      const img = document.createElement("img");
+      img.src = item.data_url;
+      img.alt = `第 ${item.page} 页`;
+
+      const lbl = document.createElement("span");
+      lbl.className = "thumb-page-no";
+      lbl.textContent = `第 ${item.page} 页`;
+
+      card.appendChild(img);
+      card.appendChild(lbl);
+      grid.appendChild(card);
+    });
+    updateThumbSelectionClasses(viewKey);
+  } catch (err) {
+    if (token !== st.reqToken) return;
+    st.startPage = prevStart;
+    setGridMessage(grid, "渲染缩略图异常");
+    showToast("渲染缩略图失败", "error");
+  }
+}
+
+async function openPdfThumbnailPicker(viewKey) {
+  const inputId = viewKey === "split" ? "split-path" : "pdfreplace-target";
+  const pathVal = document.getElementById(inputId)?.value?.trim() || "";
+  if (!pathVal) {
+    showToast("请先选择一个单个 PDF 文件", "warning");
+    return;
+  }
+  const st = thumbStates[viewKey];
+  if (st.path !== pathVal) {
+    st.path = pathVal;
+    st.startPage = 1;
+    st.totalPages = 0;
+    if (viewKey === "split") st.selected = [];
+    else st.selected = new Set();
+  }
+  await loadThumbBatch(viewKey, st.startPage || 1);
+}
+
+async function changeThumbPage(viewKey, delta) {
+  const st = thumbStates[viewKey];
+  if (!st || !st.path || !st.totalPages) return;
+  const nextStart = st.startPage + delta * st.limit;
+  if (nextStart < 1 || nextStart > st.totalPages) return;
+  await loadThumbBatch(viewKey, nextStart);
+}
+
+async function previewBlankPdfPages(btnElement) {
+  if (runningTasks.size > 0) {
+    showToast("当前已有任务正在运行，请稍后再试", "warning");
+    return;
+  }
+  const pathVal = document.getElementById("rmblank-path")?.value?.trim() || "";
+  if (!pathVal) {
+    showToast("请先选择一个单个 PDF 文件", "warning");
+    return;
+  }
+  const st = thumbStates.rmblank;
+  const drawer = document.getElementById("thumb-drawer-rmblank");
+  const grid = document.getElementById("thumb-grid-rmblank");
+  const infoEl = document.getElementById("thumb-info-rmblank");
+  if (!drawer || !grid) return;
+
+  const token = ++st.reqToken;
+  st.path = pathVal;
+  st.candidates = [];
+  st.selected = new Set();
+  drawer.classList.add("visible");
+  setGridMessage(grid, "正在扫描疑似空白页并生成缩略图...");
+
+  let originalText = btnElement ? btnElement.textContent : "";
+  if (btnElement) {
+    btnElement.disabled = true;
+    btnElement.textContent = "扫描中...";
+  }
+  runningTasks.add("rmblank");
+  updateGlobalRunningState();
+
+  try {
+    const res = await invoke("preview_pdf_blank_pages", pathVal, 160);
+    if (token !== st.reqToken) return;
+    if (!res || res.status !== "success" || !res.data) {
+      setGridMessage(grid, res?.msg || "预览扫描失败");
+      showToast(res?.msg || "预览扫描失败", "warning");
+      return;
+    }
+
+    const candidates = res.data.candidates || [];
+    st.candidates = candidates;
+    st.selected = new Set(candidates.map((c) => c.page));
+
+    if (candidates.length === 0) {
+      if (infoEl) infoEl.textContent = `扫描完成（共 ${res.data.total_pages} 页），未检测到疑似空白页`;
+      setGridMessage(grid, "文档未发现疑似空白页，无需删除");
+      showToast("未检测到疑似空白页", "info");
+      return;
+    }
+
+    if (infoEl) infoEl.textContent = `已勾选 ${st.selected.size}/${candidates.length} 个疑似空白页待删除（点击卡片可取消勾选）`;
+    grid.textContent = "";
+    candidates.forEach((c) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "thumb-card selected";
+      card.setAttribute("data-page", String(c.page));
+      card.onclick = () => toggleThumbSelect("rmblank", c.page);
+
+      const img = document.createElement("img");
+      img.src = c.data_url;
+      img.alt = `第 ${c.page} 页`;
+
+      const lbl = document.createElement("span");
+      lbl.className = "thumb-page-no";
+      lbl.textContent = `第 ${c.page} 页 · ${c.reason || "空白"}`;
+
+      card.appendChild(img);
+      card.appendChild(lbl);
+      grid.appendChild(card);
+    });
+  } catch (err) {
+    if (token !== st.reqToken) return;
+    setGridMessage(grid, "空白页预览扫描失败");
+    showToast("空白页预览扫描失败", "error");
+  } finally {
+    runningTasks.delete("rmblank");
+    resetTaskProgressAndStopBtn();
+    updateGlobalRunningState();
+    if (btnElement) {
+      btnElement.disabled = false;
+      btnElement.textContent = originalText;
+    }
+  }
+}
+
+async function deleteSelectedBlankPages(btnElement) {
+  if (runningTasks.size > 0) {
+    showToast("当前已有任务正在运行，请等待完成", "warning");
+    return;
+  }
+  const st = thumbStates.rmblank;
+  const currentPath = document.getElementById("rmblank-path")?.value?.trim() || "";
+  if (!st.path || st.path !== currentPath) {
+    showToast("目标文件已变更，请重新点击「PDF 预览确认」", "warning");
+    resetThumbState("rmblank");
+    return;
+  }
+  const pages = Array.from(st.selected || []).sort((a, b) => a - b);
+  if (pages.length === 0) {
+    showToast("请先预览并至少勾选 1 个空白页", "warning");
+    return;
+  }
+  let originalText = btnElement ? btnElement.textContent : "";
+  if (btnElement) {
+    btnElement.disabled = true;
+    btnElement.textContent = "正在删除...";
+  }
+  runningTasks.add("rmblank");
+  updateGlobalRunningState();
+  try {
+    const res = await invoke("run_rm_blank_selected_pages", st.path, pages);
+    if (res && res.status === "success") {
+      sessionCompletedCount += 1;
+      const statEl = document.getElementById("stat-completed");
+      if (statEl) statEl.textContent = String(sessionCompletedCount);
+      update_terminal(`[√] ${res.msg}`, "success");
+      showResultBanner("success", res.msg, st.path, st.path);
+      const refreshedPath = st.path;
+      resetThumbState("rmblank");
+      inspectPathForInput("rmblank-path", refreshedPath);
+    } else {
+      update_terminal(`[!] ${res?.msg || "精准删除失败"}`, "error");
+      showResultBanner("error", res?.msg || "精准删除失败", "", "");
+    }
+  } catch (err) {
+    showToast("精准删除失败", "error");
+  } finally {
+    runningTasks.delete("rmblank");
+    resetTaskProgressAndStopBtn();
+    updateGlobalRunningState();
+    if (btnElement) {
+      btnElement.disabled = false;
+      btnElement.textContent = originalText;
+    }
+  }
+}
+
+// ---------- 水印 UI 联动、OCR 提取复制、流水线交互 ----------
+function syncWatermarkUI() {
+  const mode = document.getElementById("pdfwm-mode")?.value || "text";
+  const addPn = Boolean(document.getElementById("pdfwm-add-pagenum")?.checked);
+  const textOpts = document.getElementById("pdfwm-text-opts");
+  const imgOpts = document.getElementById("pdfwm-image-opts");
+  const styleOpts = document.getElementById("pdfwm-style-opts");
+  const fsWrap = document.getElementById("pdfwm-fontsize-wrap");
+  const pnOpts = document.getElementById("pdfwm-pagenum-opts");
+
+  if (textOpts) textOpts.style.display = mode === "text" ? "grid" : "none";
+  if (imgOpts) imgOpts.style.display = mode === "image" ? "grid" : "none";
+  if (styleOpts) styleOpts.style.display = mode === "pagenum" ? "none" : "flex";
+  if (fsWrap) fsWrap.style.display = mode === "text" ? "inline-flex" : "none";
+  if (pnOpts) pnOpts.style.display = (mode === "pagenum" || addPn) ? "flex" : "none";
+}
+
+async function copyExtractedText() {
+  const text = document.getElementById("ocrextract-preview-text")?.value || "";
+  if (!text) {
+    showToast("当前暂无可复制的识别文本", "warning");
+    return;
+  }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.getElementById("ocrextract-preview-text");
+      ta.select();
+      document.execCommand("copy");
+    }
+    showToast("识别文本已复制到剪贴板", "success");
+  } catch (_) {
+    showToast("复制失败", "error");
+  }
+}
+
+function syncPipelineUI() {
+  document.querySelectorAll(".pipeline-step-chip[data-step]").forEach((btn) => {
+    const step = btn.getAttribute("data-step");
+    btn.classList.toggle("active", pipelineActiveSteps.has(step));
+  });
+  const ordered = PIPELINE_STEP_ORDER.filter((s) => pipelineActiveSteps.has(s));
+  const preview = document.getElementById("pipeline-chain-preview");
+  if (preview) {
+    preview.textContent = ordered.length
+      ? `执行链路：${ordered.map((s) => PIPELINE_STEP_LABELS[s]).join(" → ")}`
+      : "请至少点击启用 1 个流水线步骤";
+  }
+}
+
+function applyPipelinePreset(presetId) {
+  const steps = PIPELINE_PRESETS[presetId];
+  if (!steps) return;
+  pipelineActiveSteps = new Set(steps);
+  document.querySelectorAll(".pipeline-preset-card[data-preset]").forEach((card) => {
+    card.classList.toggle("active", card.getAttribute("data-preset") === presetId);
+  });
+  syncPipelineUI();
+}
+
+function togglePipelineStep(stepId) {
+  if (pipelineActiveSteps.has(stepId)) pipelineActiveSteps.delete(stepId);
+  else pipelineActiveSteps.add(stepId);
+  document.querySelectorAll(".pipeline-preset-card[data-preset]").forEach((card) => {
+    card.classList.remove("active");
+  });
+  syncPipelineUI();
+}
+
+// ---------- 首页智能拖放推荐横幅 ----------
+function showSmartDropRecommendations(paths, info) {
+  const banner = document.getElementById("smart-drop-banner");
+  const titleEl = document.getElementById("smart-drop-title");
+  const descEl = document.getElementById("smart-drop-desc");
+  const actionsEl = document.getElementById("smart-drop-actions");
+  if (!banner || !titleEl || !descEl || !actionsEl) return;
+
+  const first = paths[0];
+  const baseFirst = getPathBasename(first);
+  const lower = first.toLowerCase();
+  const imgExtRe = /\.(jpg|jpeg|png|bmp|webp|tif|tiff)$/i;
+  const officeExtRe = /\.(docx|doc|xlsx|xls)$/i;
+  const pdfCount = paths.filter((p) => p.toLowerCase().endsWith(".pdf")).length;
+  const officeCount = paths.filter((p) => officeExtRe.test(p)).length;
+  const imgCount = paths.filter((p) => imgExtRe.test(p)).length;
+
+  let recommendations = [];
+  if (paths.length === 1 && info && info.kind === "dir") {
+    titleEl.textContent = `已识别文件夹：${info.name || baseFirst}（${info.summary || ""}）`;
+    if (info.image_count > 0 && info.pdf_count === 0 && info.word_count === 0) {
+      descEl.textContent = "目录内主要为图片文件，推荐自然排序合并为 PDF 或批量提取文字";
+      recommendations = [
+        { label: "图像转 PDF", view: "i2p", single: true },
+        { label: "通用 OCR 文字提取", view: "ocrextract", single: true },
+        { label: "发票自动提取", view: "inv", single: true },
+      ];
+    } else if (info.word_count > 0 && info.pdf_count === 0) {
+      descEl.textContent = "目录内主要为 Word 文档，推荐批量合并、导出 PDF 或清理空白页";
+      recommendations = [
+        { label: "Office 转 PDF", view: "w2p", single: true },
+        { label: "Word 批量合并", view: "wmerge", single: true },
+        { label: "标书装订流水线", view: "pipeline", queue: true, isFolder: true, preset: "tender_delivery" },
+      ];
+    } else if (info.pdf_count > 0) {
+      descEl.textContent = "目录内包含 PDF 文档，推荐批量瘦身、合并整理、AI OCR 或自动化流水线";
+      recommendations = [
+        { label: "PDF 合并与整理", view: "pdfmerge", queue: true, isFolder: true },
+        { label: "文档极限瘦身", view: "comp", single: true },
+        { label: "PDF OCR 增强", view: "ocr", single: true },
+        { label: "自动化流水线", view: "pipeline", queue: true, isFolder: true },
+      ];
+    } else {
+      descEl.textContent = "请选择要对此目录执行的批处理引擎";
+      recommendations = [
+        { label: "自动化流水线", view: "pipeline", queue: true, isFolder: true },
+        { label: "Office 转 PDF", view: "w2p", single: true },
+        { label: "发票自动提取", view: "inv", single: true },
+      ];
+    }
+  } else if (paths.length >= 2 && pdfCount === paths.length) {
+    titleEl.textContent = `已识别 ${paths.length} 份 PDF 文档`;
+    descEl.textContent = "可直接进入 PDF 合并整理，或一键启动自动化多步骤流水线";
+    recommendations = [
+      { label: "合并这几份 PDF", view: "pdfmerge", queue: true },
+      { label: "送入自动化流水线", view: "pipeline", queue: true },
+    ];
+  } else if (paths.length >= 2 && (pdfCount + officeCount === paths.length)) {
+    titleEl.textContent = `已识别 ${paths.length} 份文档（含 Office / PDF）`;
+    descEl.textContent = "推荐使用自动化流水线批量转换、合订或装订";
+    recommendations = [
+      { label: "标书装订流水线", view: "pipeline", queue: true, preset: "tender_delivery" },
+      { label: "自定义自动化流水线", view: "pipeline", queue: true },
+    ];
+  } else if (paths.length >= 2 && imgCount === paths.length) {
+    titleEl.textContent = `已拖入 ${paths.length} 张图片`;
+    descEl.textContent = "如需批量合并 PDF 或整批提取文字，建议将图片放入同一文件夹后拖入；也可先处理首张图片";
+    recommendations = [
+      { label: "通用 OCR 提取（首张）", view: "ocrextract", single: true },
+      { label: "图像转 PDF（选目录）", view: "i2p", single: false },
+      { label: "PDF 精准换页（填作替换来源）", view: "pdfreplace", inputId: "pdfreplace-source" },
+    ];
+  } else if (paths.length >= 2) {
+    titleEl.textContent = `已拖入 ${paths.length} 项文件`;
+    descEl.textContent = "多文件推荐送入自动化流水线或对应批处理工具";
+    recommendations = [
+      { label: "自动化流水线", view: "pipeline", queue: true },
+      { label: "PDF 合并与整理", view: "pdfmerge", queue: true },
+    ];
+  } else if ((info && info.kind === "file" && info.ext === ".pdf") || lower.endsWith(".pdf")) {
+    titleEl.textContent = info
+      ? `已识别 PDF：${info.name}（${info.summary || ""}）`
+      : `已识别 PDF：${baseFirst}`;
+    if (info && (info.needs_pass || info.encrypted)) {
+      descEl.textContent = "检测到权限限制或密码保护，推荐先执行解除限制";
+      recommendations = [
+        { label: "PDF 权限解密", view: "unlock", single: true },
+        { label: "解密 + OCR 流水线", view: "pipeline", queue: true, preset: "unlock_ocr" },
+      ];
+    } else if (info && info.is_scanned_pdf) {
+      descEl.textContent = "检测到该文档为扫描版 PDF，推荐 AI OCR 增强或扫描件去黑边";
+      recommendations = [
+        { label: "PDF OCR 增强 (PP-OCRv5/v6)", view: "ocr", single: true },
+        { label: "通用 OCR 提取文字", view: "ocrextract", single: true },
+        { label: "扫描件归档流水线", view: "pipeline", queue: true, preset: "scan_archive" },
+        { label: "扫描件去黑边", view: "pdfclean", single: true },
+      ];
+    } else {
+      descEl.textContent = info && info.size_bytes > 15 * 1024 * 1024
+        ? "文档体积较大，推荐极限瘦身，或执行水印/拆分/换页"
+        : "选择要对此 PDF 执行的处理引擎";
+      recommendations = [
+        { label: "文档极限瘦身", view: "comp", single: true },
+        { label: "水印与页码装订", view: "pdfwm", single: true },
+        { label: "PDF 精准拆分", view: "split", single: true },
+        { label: "PDF 提取 Word", view: "p2w", single: true },
+      ];
+    }
+  } else if (officeExtRe.test(lower)) {
+    titleEl.textContent = `已识别 Office 文档：${baseFirst}`;
+    descEl.textContent = "可直接原生导出 PDF、清理空白页或进入标书装订流水线";
+    recommendations = [
+      { label: "Office 转 PDF", view: "w2p", single: true },
+      { label: "标书装订流水线", view: "pipeline", queue: true, preset: "tender_delivery" },
+      { label: "空白页智能清理", view: "rmblank", single: true },
+    ];
+  } else if (imgExtRe.test(lower)) {
+    titleEl.textContent = `已识别图片：${baseFirst}`;
+    descEl.textContent = "可提取图片文字或作为替换页送入 PDF 精准换页";
+    recommendations = [
+      { label: "通用 OCR 文字提取", view: "ocrextract", single: true },
+      { label: "PDF 精准换页（填作替换来源）", view: "pdfreplace", inputId: "pdfreplace-source" },
+    ];
+  } else {
+    titleEl.textContent = `已拖入：${baseFirst}`;
+    descEl.textContent = "请选择要执行处理的本地工具";
+    recommendations = [
+      { label: "自动化流水线", view: "pipeline", queue: true },
+      { label: "文档极限瘦身", view: "comp", single: true },
+      { label: "PDF OCR 增强", view: "ocr", single: true },
+    ];
+  }
+
+  actionsEl.textContent = "";
+  recommendations.forEach((rec, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = i === 0 ? "btn-primary" : "btn-secondary";
+    btn.style.minHeight = "32px";
+    btn.style.fontSize = "0.78rem";
+    btn.textContent = rec.label;
+    btn.onclick = () => {
+      banner.classList.remove("visible");
+      openDashboardTool(rec.view);
+      if (rec.preset) applyPipelinePreset(rec.preset);
+      if (rec.queue) {
+        appendPathsToQueue(rec.view, paths, { isFolder: Boolean(rec.isFolder) });
+      } else if (rec.single !== false) {
+        const inpId = rec.inputId || PRIMARY_INPUT_BY_VIEW[rec.view];
+        const inp = inpId && document.getElementById(inpId);
+        if (inp) {
+          inp.value = first;
+          onPathInputChanged(inpId);
+          inspectPathForInput(inpId, first);
+          if (rec.view === "wsplit") analyzeWordOutlinePath(first);
+        }
+      }
+    };
+    actionsEl.appendChild(btn);
+  });
+
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "queue-mini-btn";
+  dismissBtn.textContent = "关闭";
+  dismissBtn.onclick = () => banner.classList.remove("visible");
+  actionsEl.appendChild(dismissBtn);
+
+  banner.classList.add("visible");
+}
+
 // ==================== 拖放文件接收 ====================
 function hide_drop_overlay() {
   dragDepth = 0;
@@ -795,7 +1863,7 @@ function hide_drop_overlay() {
 
 window.hide_drop_overlay = hide_drop_overlay;
 
-function handle_dropped_paths(paths) {
+async function handle_dropped_paths(paths) {
   hide_drop_overlay();
   if (!Array.isArray(paths) || paths.length === 0) return;
   const cleaned = paths.map((p) => String(p || "").trim()).filter(Boolean);
@@ -803,17 +1871,28 @@ function handle_dropped_paths(paths) {
   const first = cleaned[0];
   const imgExtRe = /\.(jpg|jpeg|png|bmp|webp|tif|tiff)$/i;
 
-  // 若当前在概览页，按扩展名自动跳转至最常用的对应工具
-  let targetView = currentViewId;
-  if (targetView === "dashboard") {
-    const lower = first.toLowerCase();
-    if (lower.endsWith(".pdf")) targetView = "comp";
-    else if (lower.endsWith(".docx") || lower.endsWith(".doc") || lower.endsWith(".xlsx") || lower.endsWith(".xls")) targetView = "w2p";
-    else if (imgExtRe.test(lower)) targetView = "pdfreplace";
-    else targetView = "comp";
-    const navItem = document.querySelector(`.nav-item[data-view="${targetView}"]`);
-    switchView(targetView, navItem);
+  // 若当前在概览页，智能预检并展示推荐横幅而非盲目跳转
+  if (currentViewId === "dashboard") {
+    let info = null;
+    if (cleaned.length === 1 && window.pywebview && window.pywebview.api) {
+      try {
+        const r = await invoke("inspect_path", first);
+        info = r && r.data ? r.data : null;
+      } catch (_) {}
+    }
+    showSmartDropRecommendations(cleaned, info);
+    showToast(`已智能识别 ${cleaned.length} 项文件，请点击上方推荐操作`, "info");
+    return;
   }
+
+  // 队列型视图（PDF 合并 / 自动化流水线）直接追加全部拖入文件
+  if (currentViewId === "pdfmerge" || currentViewId === "pipeline") {
+    const added = appendPathsToQueue(currentViewId, cleaned);
+    showToast(added > 0 ? `已加入队列 ${added} 项文件` : "文件已在队列中或格式不匹配", added > 0 ? "info" : "warning");
+    return;
+  }
+
+  const targetView = currentViewId;
 
   // 支持同时拖入两个文件到 diff 或 pdfreplace
   if (cleaned.length >= 2 && (targetView === "diff" || targetView === "pdfreplace")) {
@@ -823,10 +1902,12 @@ function handle_dropped_paths(paths) {
     const el2 = document.getElementById(id2);
     if (el1) {
       el1.value = cleaned[0];
+      onPathInputChanged(id1);
       inspectPathForInput(id1, cleaned[0]);
     }
     if (el2) {
       el2.value = cleaned[1];
+      onPathInputChanged(id2);
       inspectPathForInput(id2, cleaned[1]);
     }
     showToast(`已拖入 2 项文件`, "info");
@@ -851,8 +1932,9 @@ function handle_dropped_paths(paths) {
   const el = document.getElementById(resolvedId);
   if (el) {
     el.value = first;
+    onPathInputChanged(resolvedId);
     inspectPathForInput(resolvedId, first);
-    showToast(`已拖入: ${first.split(/[\\/]/).pop()}`, "info");
+    showToast(`已拖入: ${getPathBasename(first)}`, "info");
     if (targetView === "wsplit") {
       analyzeWordOutlinePath(first);
     }
@@ -914,7 +1996,8 @@ async function selectFile(id, fileFilter = "") {
     }
     if (p && typeof p === "string") {
       document.getElementById(id).value = p;
-      showToast(`已选择: ${p.split(/[\\/]/).pop()}`, "info");
+      onPathInputChanged(id);
+      showToast(`已选择: ${getPathBasename(p)}`, "info");
       inspectPathForInput(id, p);
     }
   } catch (err) {
@@ -931,7 +2014,8 @@ async function selectFolder(id) {
     }
     if (p && typeof p === "string") {
       document.getElementById(id).value = p;
-      showToast(`已选择目录: ${p.split(/[\\/]/).pop()}`, "info");
+      onPathInputChanged(id);
+      showToast(`已选择目录: ${getPathBasename(p)}`, "info");
       inspectPathForInput(id, p);
     }
   } catch (err) {
@@ -1041,6 +2125,9 @@ function resolveExplicitOutputPath(res) {
 function resolveOpenPath(type, res) {
   const explicit = resolveExplicitOutputPath(res);
   if (explicit) return explicit;
+  if ((type === "pdfmerge" || type === "pipeline") && fileQueues[type] && fileQueues[type].length > 0) {
+    return fileQueues[type][0];
+  }
   const fallbackField = (REQUIRED_PATH_FIELDS[type] || [])[0];
   if (fallbackField) {
     const val = document.getElementById(fallbackField)?.value?.trim();
@@ -1060,6 +2147,113 @@ async function execTask(type, btnElement) {
   if (requiredPaths.some((id) => !document.getElementById(id)?.value.trim())) {
     showToast("请先选择此工具所需的文件或文件夹", "warning");
     return;
+  }
+  if (type === "pdfmerge" && fileQueues.pdfmerge.length === 0) {
+    showToast("请先向合并队列添加至少 2 个 PDF（或包含多个 PDF 的文件夹）", "warning");
+    return;
+  }
+  if (type === "split") {
+    const mode = document.getElementById("split-mode")?.value;
+    if (mode === "extract") {
+      const s = parseInt(document.getElementById("split-start")?.value || "", 10);
+      const e = parseInt(document.getElementById("split-end")?.value || "", 10);
+      if (!Number.isFinite(s) || !Number.isFinite(e) || s < 1 || e < s) {
+        showToast("请输入有效的起止页码（起始页 >= 1 且结束页 >= 起始页）", "warning");
+        return;
+      }
+    } else {
+      const v = parseInt(document.getElementById("split-val")?.value || "", 10);
+      if (!Number.isFinite(v) || v < 1) {
+        showToast("请输入大于等于 1 的拆分数值", "warning");
+        return;
+      }
+    }
+  }
+  if (type === "pdfwm") {
+    const mode = document.getElementById("pdfwm-mode")?.value || "text";
+    const addPn = Boolean(document.getElementById("pdfwm-add-pagenum")?.checked);
+    if (mode === "image" && !document.getElementById("pdfwm-image")?.value.trim()) {
+      showToast("请选择作为水印的图片或透明 PNG 印章", "warning");
+      return;
+    }
+    if (mode === "text" && !addPn && !document.getElementById("pdfwm-text")?.value.trim()) {
+      showToast("请输入水印文字内容", "warning");
+      return;
+    }
+    if (mode !== "pagenum") {
+      const op = parseFloat(document.getElementById("pdfwm-opacity")?.value || "");
+      const ang = parseFloat(document.getElementById("pdfwm-angle")?.value || "");
+      const fs = parseInt(document.getElementById("pdfwm-fontsize")?.value || "", 10);
+      if (!Number.isFinite(op) || op < 0.03 || op > 1) {
+        showToast("透明度必须在 0.03 ~ 1.0 之间", "warning");
+        return;
+      }
+      if (!Number.isFinite(ang) || ang < -180 || ang > 180) {
+        showToast("旋转角度必须在 -180 ~ 180 之间", "warning");
+        return;
+      }
+      if (mode === "text" && (!Number.isFinite(fs) || fs < 8 || fs > 140)) {
+        showToast("水印字号必须在 8 ~ 140 之间", "warning");
+        return;
+      }
+    }
+    if (mode === "pagenum" || addPn) {
+      const sn = parseInt(document.getElementById("pdfwm-pn-start")?.value || "", 10);
+      if (!Number.isFinite(sn) || sn < 1) {
+        showToast("起始页码必须为大于等于 1 的整数", "warning");
+        return;
+      }
+    }
+  }
+  if (type === "p2w" && document.getElementById("p2w-mode")?.value === "image") {
+    const dpi = parseInt(document.getElementById("p2w-dpi")?.value || "", 10);
+    if (!Number.isFinite(dpi) || dpi < 36 || dpi > 600) {
+      showToast("渲染 DPI 必须在 36 ~ 600 之间", "warning");
+      return;
+    }
+  }
+  if (type === "comp") {
+    const sz = parseFloat(document.getElementById("comp-size")?.value || "");
+    if (!Number.isFinite(sz) || sz <= 0) {
+      showToast("请输入大于 0 的目标压缩大小", "warning");
+      return;
+    }
+  }
+  if (type === "p2i") {
+    const edge = parseInt(document.getElementById("p2i-edge")?.value || "", 10);
+    const q = parseInt(document.getElementById("p2i-q")?.value || "", 10);
+    if (!Number.isFinite(edge) || edge < 100 || edge > 20000) {
+      showToast("长边像素必须在 100 ~ 20000 之间", "warning");
+      return;
+    }
+    if (!Number.isFinite(q) || q < 1 || q > 100) {
+      showToast("JPG 质量必须在 1 ~ 100 之间", "warning");
+      return;
+    }
+  }
+  if (type === "pipeline") {
+    if (fileQueues.pipeline.length === 0) {
+      showToast("请先向流水线队列添加待处理的文档", "warning");
+      return;
+    }
+    if (pipelineActiveSteps.size === 0) {
+      showToast("请至少启用 1 个流水线执行步骤", "warning");
+      return;
+    }
+    if (pipelineActiveSteps.has("compress")) {
+      const mb = parseFloat(document.getElementById("pipe-comp-mb")?.value || "");
+      if (!Number.isFinite(mb) || mb <= 0) {
+        showToast("请输入大于 0 的目标瘦身大小 (MB)", "warning");
+        return;
+      }
+    }
+  }
+  if (type === "ocrextract") {
+    const extDpi = parseInt(document.getElementById("ocrextract-dpi")?.value || "", 10);
+    if (!Number.isFinite(extDpi) || extDpi < 100 || extDpi > 400) {
+      showToast("识别 DPI 必须在 100 ~ 400 之间", "warning");
+      return;
+    }
   }
 
   let originalText = "执行任务";
@@ -1159,8 +2353,66 @@ async function execTask(type, btnElement) {
         document.getElementById("ocr-engine")?.value || "rapidocr",
         document.getElementById("ocr-enhance")?.value || "auto",
         Number.isFinite(ocrDpi) ? ocrDpi : 220,
-        Boolean(document.getElementById("ocr-skip-text")?.checked)
+        Boolean(document.getElementById("ocr-skip-text")?.checked),
+        Boolean(document.getElementById("ocr-deskew")?.checked),
+        Boolean(document.getElementById("ocr-invert")?.checked),
+        Boolean(document.getElementById("ocr-parallel")?.checked ?? true)
       );
+    } else if (type === "pdfmerge") {
+      res = await invoke(
+        "run_pdf_merge",
+        fileQueues.pdfmerge,
+        document.getElementById("pdfmerge-name")?.value || "合并文档.pdf",
+        Boolean(document.getElementById("pdfmerge-bookmarks")?.checked ?? true),
+        parseInt(document.getElementById("pdfmerge-rot")?.value || "0", 10)
+      );
+    } else if (type === "pdfwm") {
+      res = await invoke(
+        "run_pdf_watermark",
+        document.getElementById("pdfwm-path").value,
+        document.getElementById("pdfwm-mode")?.value || "text",
+        document.getElementById("pdfwm-text")?.value || "",
+        document.getElementById("pdfwm-image")?.value || "",
+        parseFloat(document.getElementById("pdfwm-opacity")?.value || "0.18"),
+        parseInt(document.getElementById("pdfwm-fontsize")?.value || "30", 10),
+        parseFloat(document.getElementById("pdfwm-angle")?.value || "35"),
+        document.getElementById("pdfwm-color")?.value || "#64748b",
+        Boolean(document.getElementById("pdfwm-tiled")?.checked ?? true),
+        Boolean(document.getElementById("pdfwm-add-pagenum")?.checked),
+        document.getElementById("pdfwm-pn-pos")?.value || "bottom_center",
+        document.getElementById("pdfwm-pn-fmt")?.value || "第 {n} 页 / 共 {total} 页",
+        parseInt(document.getElementById("pdfwm-pn-start")?.value || "1", 10),
+        Boolean(document.getElementById("pdfwm-skip-first")?.checked)
+      );
+    } else if (type === "ocrextract") {
+      const extDpi = parseInt(document.getElementById("ocrextract-dpi")?.value || "220", 10);
+      res = await invoke(
+        "run_ocr_extract",
+        document.getElementById("ocrextract-path").value,
+        document.getElementById("ocrextract-format")?.value || "txt",
+        document.getElementById("ocrextract-enhance")?.value || "auto",
+        Number.isFinite(extDpi) ? extDpi : 220,
+        Boolean(document.getElementById("ocrextract-deskew")?.checked),
+        Boolean(document.getElementById("ocrextract-invert")?.checked)
+      );
+      if (res && res.data && typeof res.data.preview_text === "string") {
+        const box = document.getElementById("ocrextract-preview-box");
+        const ta = document.getElementById("ocrextract-preview-text");
+        if (ta) ta.value = res.data.preview_text;
+        if (box) box.classList.add("visible");
+      }
+    } else if (type === "pipeline") {
+      const orderedSteps = PIPELINE_STEP_ORDER.filter((s) => pipelineActiveSteps.has(s));
+      const compMb = parseFloat(document.getElementById("pipe-comp-mb")?.value || "20");
+      res = await invoke("run_pipeline", fileQueues.pipeline, orderedSteps, {
+        comp_size: Number.isFinite(compMb) && compMb > 0 ? compMb : 20,
+        comp_unit: "MB",
+        comp_smart: true,
+        ocr_enhance: document.getElementById("pipe-ocr-enh")?.value || "auto",
+        merge_name: document.getElementById("pipe-merge-name")?.value || "流水线合并.pdf",
+        wm_mode: "pagenum",
+        wm_add_page_num: true,
+      });
     } else if (type === "i2p") {
       res = await invoke("run_img2pdf", document.getElementById("i2p-path").value, true, true);
     } else if (type === "w2p") {
@@ -1201,6 +2453,12 @@ async function execTask(type, btnElement) {
     const openPath = resolveOpenPath(type, res);
     const relayPath = resolveExplicitOutputPath(res);
 
+    if (type === "rmblank" && res && res.status !== "error") {
+      resetThumbState("rmblank");
+      const rmPath = document.getElementById("rmblank-path")?.value?.trim() || "";
+      if (rmPath) inspectPathForInput("rmblank-path", rmPath);
+    }
+
     if (res && res.status === "success") {
       sessionCompletedCount += 1;
       const statEl = document.getElementById("stat-completed");
@@ -1232,18 +2490,7 @@ async function execTask(type, btnElement) {
   } finally {
     clearInterval(uiHeartbeatTimer);
     runningTasks.delete(type);
-    if (runningTasks.size === 0) {
-      update_progress(0, 0, "");
-      if (stopBtnResetTimer) {
-        clearTimeout(stopBtnResetTimer);
-        stopBtnResetTimer = null;
-      }
-      const stopBtn = document.getElementById("stop-task-btn");
-      if (stopBtn) {
-        stopBtn.disabled = false;
-        stopBtn.textContent = "停止任务";
-      }
-    }
+    resetTaskProgressAndStopBtn();
     updateGlobalRunningState();
 
     if (btnElement) {
@@ -1262,8 +2509,12 @@ document.addEventListener("DOMContentLoaded", () => {
   try {
     const savedTheme = localStorage.getItem("qq_toolbox_theme");
     if (savedTheme === "light") applyTheme("light");
+    if (localStorage.getItem("qq_toolbox_sidebar_collapsed") === "1") {
+      applySidebarCollapsed(true);
+    }
   } catch (_) {}
 
+  loadNavHistoryAndFavorites();
   loadPreferences();
   PERSISTED_FIELD_IDS.forEach((id) => {
     const el = document.getElementById(id);
@@ -1280,6 +2531,10 @@ document.addEventListener("DOMContentLoaded", () => {
   syncP2WModeUI();
   syncPdfReplaceUI();
   syncOcrUI();
+  syncWatermarkUI();
+  syncPipelineUI();
+  renderFileQueue("pdfmerge");
+  renderFileQueue("pipeline");
 
   // 拖拽视觉遮罩联动（仅在拖入文件时显示，多通道兜底避免卡死）
   const dropOverlay = document.getElementById("drop-overlay");
@@ -1310,6 +2565,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       hide_drop_overlay();
+      closeCommandPalette();
       const si = document.getElementById("tool-search");
       if (si && si.value) {
         si.value = "";
@@ -1317,6 +2573,40 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
   });
+
+  const cmdInput = document.getElementById("cmd-palette-input");
+  if (cmdInput) {
+    cmdInput.addEventListener("input", (e) => {
+      cmdPaletteActiveIdx = 0;
+      renderCommandPalette(e.target.value);
+    });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (cmdPaletteItems.length > 0) {
+          cmdPaletteActiveIdx = (cmdPaletteActiveIdx + 1) % cmdPaletteItems.length;
+          updateCmdPaletteActiveVisual();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (cmdPaletteItems.length > 0) {
+          cmdPaletteActiveIdx = (cmdPaletteActiveIdx - 1 + cmdPaletteItems.length) % cmdPaletteItems.length;
+          updateCmdPaletteActiveVisual();
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const chosen = cmdPaletteItems[cmdPaletteActiveIdx];
+        if (chosen) {
+          closeCommandPalette();
+          openDashboardTool(chosen.view);
+        }
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeCommandPalette();
+      }
+    });
+  }
 
   const searchInput = document.getElementById("tool-search");
   if (searchInput) {
@@ -1337,9 +2627,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      if (searchInput) {
-        searchInput.focus();
-        searchInput.select();
+      const backdrop = document.getElementById("cmd-palette-backdrop");
+      if (backdrop && backdrop.classList.contains("visible")) {
+        closeCommandPalette();
+      } else {
+        openCommandPalette();
       }
     }
   });

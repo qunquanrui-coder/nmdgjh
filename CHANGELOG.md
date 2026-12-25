@@ -1,5 +1,25 @@
 # 更新日志
 
+## v2.4.0
+
+- **跨机器开箱即用启动修复（三层防护彻底解决 `Python.Runtime.Loader.Initialize` 报错）**：
+  - [main.py](main.py)：调整启动时序，将 `multiprocessing.freeze_support()` 置于最顶层且在任何初始化/导入之前执行（彻底避免冻结 EXE 派生多进程子工作进程时重复扫描或争抢日志文件句柄）；主进程启动时自动清除程序目录及 `_MEIPASS` 下 `.dll/.pyd/.exe` 的 Windows 网络下载锁定标记（NTFS `:Zone.Identifier` ADS）；若安装目录只读（如 `Program Files`），日志与配置自动安全回退至 `%LOCALAPPDATA%\QuanMoDoc\logs`。
+  - [build_modern.py](build_modern.py) & [.github/workflows/build.yml](.github/workflows/build.yml)：自动生成配套 `.NET` 运行配置 `QuanMoDoc.exe.config`（开启 `<loadFromRemoteSources enabled="true" />`），显式收集 `pythonnet` / `clr_loader` / `rapidocr` 离线文件与模型，并在 CI 构建后强校验关键 DLL、`.exe.config` 与离线 ONNX 模型完整性。
+- **PDF OCR 引擎全面升级（PP-OCRv5/v6 + 多进程页级并发 + 倾斜纠偏）**：
+  - [core_ocr.py](core_ocr.py)：升级支持 `rapidocr` v3（内置离线 **PP-OCRv6** / 本地缓存 **PP-OCRv5** / 外置高精度模型目录 `runtime/rapidocr_models/`），初始化阶段即显式绑定本地模型路径并预加载校验，彻底杜绝离线环境隐式联网，异常时平滑回退 `rapidocr_onnxruntime`（PP-OCRv4）。
+  - 新增 **多进程页级并发加速**（多页 PDF 自动按 CPU 核心数开启多进程并发渲染与推理，支持随时点击「停止任务」立即终止并回收子进程池，进程池异常时自动回退单进程续跑）、**OpenCV 自动倾斜纠偏（0.5°~12° 双向校正 + 透明文本层坐标逆映射）** 与可选 **180° 倒置检测开关**（默认关闭提速约 20%）。
+  - 放开 `Global.max_side_len=4200` 与 `Global.text_score=0.35`，修复 300/400 DPI 渲染与模糊超分被隐式缩图的问题；改进倾斜文本行字号与基线计算；[core_invoice.py](core_invoice.py) 同步接入共享引擎、EXIF 方向校正与 180° 倒置发票智能重试择优。
+- **新增 3 项高频办公工具 + 自动化多步骤流水线（全系扩充至 18 项工具 + 流水线）**：
+  - **PDF 合并与页面整理**（[core_pdf_merge.py](core_pdf_merge.py)）：跨目录多选/拖入 PDF 自由排序合并，自动按原文件名生成一级书签并安全保留子书签层级（防跨级 `set_toc` 异常丢书签），支持统一 0°/90°/180°/270° 旋转与重跑自排除保护。
+  - **PDF 水印与页码装订**（[core_pdf_watermark.py](core_pdf_watermark.py)）：支持中文抗锯齿斜角文字水印（居中/平铺）、PNG 透明印章水印以及自动页码装订（支持起始页码、跳过封面首页与五方位定位），通过 `pdf_cb * page.transformation_matrix` 精准适配 0°/90°/180°/270° 旋转页及非零 CropBox/MediaBox，统一缩放防宽高比变形。
+  - **通用 OCR 文字提取**（[core_ocr_extract.py](core_ocr_extract.py)）：批量识别图片（含多页 TIFF 与 EXIF 旋转校正）或扫描版 PDF，按阅读顺序分行导出为 `.txt` / `.md` / `.docx`（自动清洗 XML 非法控制字符），前端支持实时文本预览与一键复制。
+  - **自动化一键流水线**（[core_pipeline.py](core_pipeline.py)）：内置「扫描件归档流」「标书装订交付流」「受限扫描件解密识别流」三大预设及自定义步骤链路，全部中间产物在隔离临时区流转，绝不污染原文件，支持混合格式安全直通与重跑防自吞。
+- **PDF 可视化缩略图选页与桌面交互体验全面升级**：
+  - [app_api.py](app_api.py) & [core_blank_page.py](core_blank_page.py)：新增分页按需渲染 PDF 缩略图接口 `render_pdf_thumbnails`、扫描版 PDF 自动探测及空白页缩略图勾选确认删除（`preview_pdf_blank_pages` / `run_rm_blank_selected_pages`）；补齐后端全局任务互斥锁与取消状态自动清零保护。
+  - [web/index.html](web/index.html) / [web/style.css](web/style.css) / [web/script.js](web/script.js)：新增 **侧边栏窄图标折叠模式**、**弹窗式 `Ctrl+K` 命令面板**（支持收藏置顶与最近使用记忆、键盘上下滚动直达）、**首页智能拖放识别推荐横幅**，以及 `PDF 精准拆分` / `PDF 精准换页` / `空白页智能清理` 内的可视化缩略图选页抽屉。
+- **多轮 3-Agent 交叉验证审计与 103 项全量回归**：
+  - 连续执行 2 轮独立 3-Agent 交叉验证（覆盖前端/API、后端引擎、CI/打包与 Python 3.10 兼容性），一次性修复包含冻结多进程初始化顺序、旋转+非零 CropBox 水印 32% 偏移缺口、PDF 合并跨级书签丢失、离线 RapidOCR 延迟初始化、倒置发票重试阈值、空白页抽屉状态同步、DOM 注入防护与 CI 依赖校验脚本等 30+ 项缺陷；自动化回归测试扩充至 **103 项全部通过**。
+
 ## v2.3.1
 
 - **全新品牌与桌面图标升级**：

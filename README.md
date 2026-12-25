@@ -5,17 +5,17 @@
   <p><strong>面向 Windows 办公场景的本地桌面文档处理工坊</strong>（原名「泉泉的百宝箱」）</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v2.3.1-0ea5e9?style=flat-square" alt="Version v2.3.1" />
+    <img src="https://img.shields.io/badge/Version-v2.4.0-0ea5e9?style=flat-square" alt="Version v2.4.0" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-14b8a6?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Python-3.10%2B-3b82f6?style=flat-square" alt="Python 3.10+" />
-    <img src="https://img.shields.io/badge/OCR-RapidOCR%20AI%20%2B%20Tesseract-10b981?style=flat-square" alt="RapidOCR AI + Tesseract" />
-    <img src="https://img.shields.io/badge/Tests-80%20Passed-22c55e?style=flat-square" alt="80 Tests Passed" />
+    <img src="https://img.shields.io/badge/OCR-PP--OCRv5%2Fv6%20多进程%20%2B%20Tesseract-10b981?style=flat-square" alt="PP-OCRv5/v6 Multiprocess + Tesseract" />
+    <img src="https://img.shields.io/badge/Tests-103%20Passed-22c55e?style=flat-square" alt="103 Tests Passed" />
     <img src="https://img.shields.io/badge/Privacy-100%25%20本地离线-6366f1?style=flat-square" alt="100% Offline" />
   </p>
 
   <p>
-    集成 <strong>PDF、Word、Excel、AI OCR、图像处理与发票台账提取</strong> 共 15 项高频办公工具。<br />
-    全流程本地离线运行，零云端上传，内置防覆盖安全输出与实时日志追踪，专为政企、财务、法务及内网办公环境打造。
+    集成 <strong>PDF、Word、Excel、多进程 AI OCR、图像处理、水印装订与自动化流水线</strong> 共 <strong>18 项工具 + 1 套自动化流水线</strong>。<br />
+    全流程本地离线运行，零云端上传，内置跨机器免解锁启动防护、可视化缩略图选页与防覆盖安全输出，专为政企、财务、法务及内网办公环境打造。
   </p>
 </div>
 
@@ -42,43 +42,56 @@
 
 ## 核心亮点
 
-- **双引擎离线 AI OCR（模糊扫描件专项增强）**
-  - 默认内置 **RapidOCR 高精度 AI 引擎（PP-OCRv4 ONNX，纯本地离线）**，结合 **OpenCV 模糊增强管线**（可选双三次超分 + 保边双边去噪 + CLAHE 自适应局部对比度拉伸 + 非锐化掩模锐化），大幅提升发灰、低对比度及模糊中文扫描件的识别准确率。
-  - 基于 **PyMuPDF `render_mode=3` 无损透明文本层** 写入，完整保留原 PDF 清晰度与矢量排版，精准适配 0°/90°/180°/270° 旋转页与竖排文本；同时保留 **Tesseract (OCRmyPDF)** 作为可切换/自动回退引擎。
+- **新一代多进程离线 AI OCR（PP-OCRv5/v6 + 自动纠偏 + 模糊增强）**
+  - 默认内置 **RapidOCR v3（PP-OCRv6 随包全离线 / 支持 PP-OCRv5 与外置高精度模型 `runtime/rapidocr_models/`）**，异常自动回退 PP-OCRv4 与 **Tesseract (OCRmyPDF)**。
+  - **多进程页级并发加速**：多页 PDF 自动按 CPU 核心数并发渲染与推理，彻底突破单线程瓶颈；内置 **OpenCV 模糊增强管线**（超分 + 保边去噪 + CLAHE + 非锐化掩模）与 **0.5°~12° 倾斜自动纠偏**，并通过 **PyMuPDF `render_mode=3` 无损透明文本层** 保留原版面清晰度。
+- **PDF 可视化缩略图选页与自动化流水线**
+  - `PDF 精准拆分`、`PDF 精准换页` 与 `空白页智能清理` 均支持 **分页按需加载 PDF 缩略图**，可视化点选页码范围或勾选确认要删除的空白页，告别盲猜页码。
+  - 内置 **自动化一键流水线**（提供「扫描件归档流」「标书装订交付流」「受限扫描件解密识别流」预设及自由组合），所有中间步骤在隔离临时区流转，绝不污染原目录。
 - **按图片清晰度智能分级压缩**
   - 自动分析 PDF / Word 内每张图片的视觉锐度（Laplacian + Tenengrad）、有效 DPI 与字节密度，自动区分「高清冗余」「普通」「低清保护」三级：高清大图重点瘦身，模糊/低清扫描图重点保护，并具备防膨胀机制。
-- **原文件绝对安全防护**
-  - 全部导出、转换、合并、换页、拆分操作均经由 [`safe_output.py`](safe_output.py) 先写临时文件再原子发布，绝不覆盖用户同名原文件；空白页清理在打开文档前自动创建独立 `.blankbak` 备份，失败自动中止。
-- **高效工作台交互体验**
-  - 支持深色/浅色双主题记忆、侧边栏 `Ctrl + K` 快捷搜索、原生文件/文件夹拖放导入（支持双文件智能填槽）、文档元数据秒览（页数/大小/加密状态）、实时进度条与一键安全中止、结果横幅一键打开及**接力流转至下一个工具**。
+- **跨机器开箱即用与原文件绝对安全防护**
+  - 内置 Windows Mark-of-the-Web（`:Zone.Identifier`）自动解锁与 `QuanMoDoc.exe.config`（`loadFromRemoteSources`），彻底杜绝解压后 `.NET` 拦截 `Python.Runtime.dll` 报错；只读安装目录自动将日志与配置回退至 `%LOCALAPPDATA%\QuanMoDoc\logs`。
+  - 全部导出均经由 [`safe_output.py`](safe_output.py) 原子发布，绝不覆盖用户同名原文件；空白页清理修改前自动创建独立 `.blankbak` 备份。
+- **现代化工作台交互体验**
+  - 支持深色/浅色双主题记忆、**侧边栏折叠为窄图标栏**、**弹窗式 `Ctrl + K` 命令面板**（支持收藏置顶与最近使用）、**首页智能拖放识别推荐横幅**、多文件自由排序队列、实时进度条与一键安全中止、结果一键打开及接力流转。
 
 ---
 
-## 15 项办公工具全览
+## 18 项办公工具 + 自动化流水线全览
 
-### 文档处理（9 项）
+### 自动化编排（1 项）
 
 | 工具 | 支持格式 | 核心能力 |
 | :--- | :--- | :--- |
+| **自动化流水线** | `.pdf` / `.doc` / `.docx` / `.xls` / `.xlsx`（多文件队列 / 文件夹） | 一键串联解密、Office 转 PDF、去黑边、清空白、合并、页码/水印、AI OCR、瘦身；隔离临时区运行、原文件零污染 |
+
+### 文档处理（11 项）
+
+| 工具 | 支持格式 | 核心能力 |
+| :--- | :--- | :--- |
+| **PDF 合并与整理** | `.pdf`（多文件队列 / 跨目录 / 文件夹） | 自由拖拽与上下调整顺序合并，自动按文件名生成并安全保留目录书签层级，支持统一 0°/90°/180°/270° 旋转 |
+| **PDF 水印与页码** | `.pdf`（单文件 / 文件夹） | 中文抗锯齿斜角文字水印（居中/平铺）、PNG 透明印章水印与自动页码装订，精准适配旋转页与偏移裁剪框 |
 | **PDF 提取 Word** | `.pdf`（单文件 / 文件夹） | 支持「可编辑排版还原」与「纯图防串行高保真」双模式，自由设定 DPI |
-| **空白页智能清理** | `.doc` / `.docx` / `.pdf`（支持递归） | 保守判空、严格保护分节符/奇偶页/含对象页面，修改前自动创建 `.blankbak` 独立备份 |
+| **空白页智能清理** | `.doc` / `.docx` / `.pdf`（支持递归） | 支持 **PDF 缩略图预览勾选精准删除**，保守保护分节符/奇偶页/含对象页面，修改前自动创建 `.blankbak` 独立备份 |
 | **扫描件去黑边** | `.pdf`（单文件 / 文件夹） | OpenCV 灰度轮廓分析精准去黑边，完整兼容旋转页面，边界不确定时自动保留原页 |
-| **PDF 精准换页** | `.pdf` + 图片（含 WebP）/ PDF | 支持页码范围、文件名自动映射页码、单模板多版本批量生成；自动保留书签与跨页链接 |
-| **PDF 精准拆分** | `.pdf`（单文件 / 文件夹） | 五级容错打开策略，支持定长拆分、平均拆分与指定页码范围提取，独立目录输出 |
+| **PDF 精准换页** | `.pdf` + 图片（含 WebP）/ PDF | 支持 **缩略图点选目标页**、页码范围、文件名自动映射与多版本批量生成；自动保留书签与跨页链接 |
+| **PDF 精准拆分** | `.pdf`（单文件 / 文件夹） | 支持 **缩略图点选起止范围**、定长拆分与平均拆分，五级容错打开，独立目录输出 |
 | **Word 目录拆解** | `.doc` / `.docx` | 极速扫描大纲标题层级（支持自定义继承样式）并推荐最佳级别，无损保留字体表格样式 |
 | **Word 批量合并** | `.doc` / `.docx` 文件夹 | 自然数字排序合并，原生无剪贴板 `InsertFile` 写入，自动插入一级标题与分页符，禁用宏 |
 | **PDF 权限解密** | `.pdf`（单文件 / 文件夹） | 独立子进程隔离执行，解除打印/复制/编辑限制，支持安全/快速双模式及打开/权限密码 |
 | **文档极限瘦身** | `.pdf` / `.doc` / `.docx`（支持批量） | 手动设定目标大小（MB / KB），智能清晰度分级压缩 + Ghostscript 兜底，自动防膨胀 |
 
-### 转换与识别（6 项）
+### 转换与识别（7 项）
 
 | 工具 | 支持格式 | 核心能力 |
 | :--- | :--- | :--- |
-| **PDF OCR 增强** | `.pdf`（单文件 / 文件夹） | **RapidOCR AI (PP-OCRv4)** + **OpenCV 模糊增强** + **Tesseract** 双引擎，无损生成双层可搜索 PDF，自动跳过已识别文件 |
+| **PDF OCR 增强** | `.pdf`（单文件 / 文件夹） | **RapidOCR (PP-OCRv5/v6)** 多进程并发 + **OpenCV 模糊/纠偏增强** + **Tesseract** 双引擎，无损生成双层可搜索 PDF |
+| **通用 OCR 提取** | JPG / PNG / BMP / WebP / 多页 TIFF / 扫描 PDF | 批量识别图片与扫描件文字，按阅读顺序导出 `.txt` / `.md` / `.docx`，前端即时预览并一键复制 |
 | **图像转 PDF** | JPG / PNG / BMP / WebP / 多页 TIFF | 自然排序无损合并，自动校正 EXIF 方向，RGBA/LA/PA/调色板透明图自动补白底 |
 | **Office 转 PDF** | `.doc` / `.docx` / `.xls` / `.xlsx` | 调用本地 Office 原生引擎批量导出，自动更新目录并保留标题书签，支持 PDF/A 归档与 COM 异常自恢复 |
 | **PDF 转图片** | `.pdf`（单文件 / 文件夹） | 遵循 CropBox 裁剪框与旋转角度精准渲染高清 JPG，写入真实 DPI 元数据 |
-| **发票自动提取** | 电子发票 PDF / 扫描件 / 图片 | 自动解析电子票并回退 RapidOCR 识别扫描件，支持红字负发票、税率智能校验与去重，汇总为规范 Excel |
+| **发票自动提取** | 电子发票 PDF / 扫描件 / 图片 | 自动解析电子票并回退 RapidOCR 识别（支持 EXIF 与 180° 倒置智能重试），支持红字负发票与去重汇总 Excel |
 | **文档差异比对** | `.docx` / `.xlsx` | Word 段落与合并表格去重比对、Excel 数值（区分布尔/整数）与公式文本比对，自动清洗非法控制字符并生成高亮报告 |
 
 ---
@@ -117,7 +130,7 @@ python main.py
 
 ### 运行自动化回归测试
 
-项目内置 **80 项自动化单元测试**（位于 `tests/` 目录），全面覆盖 RapidOCR 模糊识别/旋转页定位、输入路径安全、输出防覆盖保护、旋转去黑边、空白页分节保护、PDF 拆分/换页/解密/压缩、发票提取、差异比对及打包校验：
+项目内置 **103 项自动化单元测试**（位于 `tests/` 目录），全面覆盖跨机器 MOTW 解锁与打包配置、PP-OCRv5/v6 多进程并发/纠偏识别、PDF 合并/水印旋转页覆盖/通用文字提取、自动化流水线、缩略图预览与空白页可视删除、输入路径安全、输出防覆盖保护及前后端契约校验：
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -129,12 +142,13 @@ python -m unittest discover -s tests -p "test_*.py" -v
 python build_modern.py
 ```
 
-打包脚本将通过 PyInstaller 构建独立目录，同步前端资源与全部本地运行时（`Ghostscript/`、`runtime/`、`poppler_bin/` 及 `rapidocr_onnxruntime` / `onnxruntime` 模型与依赖），校验完整性后发布至 `dist/QuanMoDoc/`（若存在旧版构建将自动备份为 `QuanMoDoc_previous`）：
+打包脚本将通过 PyInstaller 构建独立目录，同步前端资源与全部本地运行时（`Ghostscript/`、`runtime/`、`poppler_bin/`、`pythonnet` / `clr_loader` 及 `rapidocr` 离线 ONNX 模型），自动生成 `QuanMoDoc.exe.config` 并校验关键产物完整性后发布至 `dist/QuanMoDoc/`（若存在旧版构建将自动备份为 `QuanMoDoc_previous`）：
 
 ```text
 dist/
 └─ QuanMoDoc/
    ├─ QuanMoDoc.exe
+   ├─ QuanMoDoc.exe.config
    ├─ web/
    ├─ Ghostscript/
    ├─ runtime/
@@ -151,15 +165,15 @@ nmdgjh/
 ├─ docs/assets/            # 品牌图标与界面预览图
 ├─ Ghostscript/            # 内置 Ghostscript 运行时
 ├─ poppler_bin/            # 内置 Poppler 运行时
-├─ runtime/                # 内置 Tesseract 及中英文语言包
-├─ tests/                  # 80 项自动化回归测试套件
+├─ runtime/                # 内置 Tesseract 及中英文语言包（支持 rapidocr_models/ 外置模型）
+├─ tests/                  # 103 项自动化回归测试套件
 ├─ web/                    # 本地桌面前端（Obsidian Aurora Glass 界面与交互）
-├─ main.py                 # pywebview 桌面入口、拖拽绑定与全局异常日志
-├─ app_api.py              # API 路由、模块按需懒加载、COM 互斥锁与环境自检
+├─ main.py                 # pywebview 桌面入口、freeze_support、MOTW 解锁与拖拽绑定
+├─ app_api.py              # API 路由、模块按需懒加载、全局/COM 锁、缩略图与环境自检
 ├─ bridge.py               # 前后端双向桥接、取消信号与子进程托管
 ├─ safe_output.py          # 非覆盖式原子输出与独立目录辅助层
-├─ build_modern.py         # PyInstaller Windows 一键打包脚本
-├─ core_*.py               # 15 个独立业务功能核心模块
+├─ build_modern.py         # PyInstaller Windows 一键打包脚本（含 .NET 配置与产物校验）
+├─ core_*.py               # 19 个独立业务与自动化流水线核心模块
 ├─ quanmodoc_icon.ico      # 泉墨工坊多分辨率高清应用图标
 ├─ requirements.txt        # Python 依赖清单
 ├─ CHANGELOG.md            # 版本更新日志
@@ -173,7 +187,7 @@ nmdgjh/
 - **桌面与前端**：`pywebview`、HTML5 / CSS3（Obsidian Aurora Glass）、原生 ES6 JavaScript
 - **PDF 引擎**：`PyMuPDF (fitz)`、`pypdf`、`pikepdf`、`pdfplumber`、`pdf2docx`、`img2pdf`
 - **Office 自动化**：`pywin32`、`comtypes`、`python-docx`、`openpyxl`、`pandas`
-- **AI OCR 与图像处理**：`RapidOCR (ONNX Runtime / PP-OCRv4)`、`OCRmyPDF`、`Tesseract`、`OpenCV`、`Pillow`、`NumPy`
+- **AI OCR 与图像处理**：`RapidOCR v3 (ONNX Runtime / PP-OCRv5/v6)`、`OCRmyPDF`、`Tesseract`、`OpenCV`、`Pillow`、`NumPy`
 - **工程化与打包**：`PyInstaller`、`unittest`、`GitHub Actions`
 
 ---

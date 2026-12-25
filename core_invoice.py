@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import bridge, os, re, tempfile, time, threading
+import bridge, logging, os, re, tempfile, time, threading
 from pathlib import Path
 from datetime import datetime
 import pandas as pd
@@ -11,27 +11,35 @@ from safe_output import new_output_file, publish_output
 
 os.environ["DISABLE_MODEL_SOURCE_CHECK"] = "True"
 ENGINE = None
-_ENGINE_INITIALIZED = False
 _ENGINE_LOCK = threading.Lock()
+_INV_LOGGER = logging.getLogger("core_invoice")
 
 
-def _get_ocr_engine():
+def _get_ocr_engine(use_cls: bool = False):
     """延迟加载 RapidOCR，避免应用启动时加载 ONNX 模型拖慢启动速度并常驻内存。"""
-    global ENGINE, _ENGINE_INITIALIZED
-    if ENGINE is not None:
-        return ENGINE
-    if _ENGINE_INITIALIZED:
+    global ENGINE
+    if not use_cls and ENGINE is not None:
         return ENGINE
     with _ENGINE_LOCK:
-        if ENGINE is not None or _ENGINE_INITIALIZED:
+        if not use_cls and ENGINE is not None:
             return ENGINE
-        _ENGINE_INITIALIZED = True
+        eng = None
         try:
-            from rapidocr_onnxruntime import RapidOCR
-            ENGINE = RapidOCR()
-        except Exception:
-            ENGINE = None
-        return ENGINE
+            import core_ocr
+            eng = core_ocr.get_shared_rapidocr_engine(use_cls=use_cls)
+        except Exception as exc:
+            _INV_LOGGER.warning("Failed to get shared RapidOCR engine: %s", exc)
+            eng = None
+        if eng is None:
+            try:
+                from rapidocr_onnxruntime import RapidOCR
+                eng = RapidOCR(use_cls=use_cls)
+            except Exception as exc:
+                _INV_LOGGER.warning("Fallback rapidocr_onnxruntime failed: %s", exc)
+                eng = None
+        if not use_cls and eng is not None:
+            ENGINE = eng
+        return eng
 
 
 def _start_heartbeat(label, state, interval=5):
@@ -116,21 +124,80 @@ def parse_rate(rate_str: str):
         return float(rate_str.replace("%", "")) / 100.0
     except Exception: return None
 
-def ocr_image_file(image_path: str, progress_callback=None) -> str:
-    engine = _get_ocr_engine()
+def _load_invoice_bgr(image_path: str):
+    """EXIF 方向校正 + 透明补白，避免手机拍照旋转发票识别失败。"""
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    with Image.open(image_path) as im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            rgb = bg
+        else:
+            rgb = im.convert("RGB")
+        return cv2.cvtColor(np.array(rgb), cv2.COLOR_RGB2BGR)
+
+
+def _avg_ocr_conf(res) -> float:
+    if not res:
+        return 0.0
+    scores = []
+    for line in res:
+        if line and len(line) >= 3:
+            try:
+                val = float(line[2])
+                if val == val:  # not NaN
+                    scores.append(val)
+            except Exception:
+                pass
+    return (sum(scores) / len(scores)) if scores else 0.0
+
+
+def _ocr_bgr_array(bgr_img, progress_callback=None) -> str:
+    engine = _get_ocr_engine(use_cls=False)
     if engine is None:
         return ""
     try:
         if progress_callback:
             progress_callback("OCR \u56fe\u50cf\u8bc6\u522b")
-        result, _ = engine(image_path)
-        if result:
-            if progress_callback:
-                progress_callback("OCR \u56fe\u50cf\u8bc6\u522b")
-            return " ".join([line[1] for line in result])
-    except Exception:
+        result, _ = engine(bgr_img)
+        text = " ".join([line[1] for line in result]) if result else ""
+        conf1 = _avg_ocr_conf(result)
+        cleaned1 = clean_text(text)
+        info1 = get_info_strict_code(text) if cleaned1 else ("",) * 7
+        filled1 = sum(1 for v in (info1[0], info1[1], info1[2], info1[6]) if v)
+
+        # 若识别置信度低、有效字符少或关键发票字段缺失（常见于 180° 倒置扫描发票），启用方向分类重试择优
+        if len(cleaned1) < 10 or conf1 < 0.85 or filled1 < 2:
+            cls_engine = _get_ocr_engine(use_cls=True)
+            if cls_engine is not None:
+                res2, _ = cls_engine(bgr_img)
+                text2 = " ".join([line[1] for line in res2]) if res2 else ""
+                conf2 = _avg_ocr_conf(res2)
+                cleaned2 = clean_text(text2)
+                info2 = get_info_strict_code(text2) if cleaned2 else ("",) * 7
+                filled2 = sum(1 for v in (info2[0], info2[1], info2[2], info2[6]) if v)
+                if (filled2, conf2, len(cleaned2)) > (filled1, conf1, len(cleaned1)):
+                    text = text2
+        return text
+    except Exception as exc:
+        _INV_LOGGER.warning("Invoice OCR array failed: %s", exc)
         return ""
-    return ""
+
+
+def ocr_image_file(image_path: str, progress_callback=None) -> str:
+    if _get_ocr_engine(use_cls=False) is None:
+        return ""
+    try:
+        bgr = _load_invoice_bgr(image_path)
+        return _ocr_bgr_array(bgr, progress_callback=progress_callback)
+    except Exception as exc:
+        _INV_LOGGER.warning("Invoice OCR image failed (%s): %s", image_path, exc)
+        return ""
 
 def find_exact_pair_sum(numbers, target, tolerance=0.03):
     candidates = sorted([n for n in numbers if 0.05 < n < target], reverse=True)
@@ -278,6 +345,8 @@ def extract_text_from_pdf(file_path: str, progress_callback=None) -> str:
         with pdfplumber.open(file_path) as pdf:
             total = min(len(pdf.pages), 3)
             for i in range(total):
+                if bridge.is_cancelled():
+                    return ""
                 if progress_callback:
                     progress_callback("PDF \u6587\u672c\u63d0\u53d6", i + 1, total)
                 t = pdf.pages[i].extract_text() or ""
@@ -290,28 +359,29 @@ def extract_text_from_pdf(file_path: str, progress_callback=None) -> str:
     if len(clean_text(full_text)) >= 30:
         return full_text
 
-    if _get_ocr_engine() is None:
+    if _get_ocr_engine(use_cls=False) is None:
         return full_text
     try:
+        import core_ocr
         with fitz.open(file_path) as doc:
             ocr_parts = []
             total = min(doc.page_count, 2)
             for i in range(total):
+                if bridge.is_cancelled():
+                    return ""
                 if progress_callback:
                     progress_callback("PDF OCR \u56de\u9000", i + 1, total)
-                page = doc[i]
-                pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                    temp_img = tmp.name
-                try:
-                    pix.save(temp_img)
-                    ocr_parts.append(ocr_image_file(temp_img, lambda stage: progress_callback(stage, i + 1, total) if progress_callback else None))
-                finally:
-                    if os.path.exists(temp_img):
-                        os.remove(temp_img)
+                bgr = core_ocr._render_pdf_page_bgr(doc[i], dpi=180)
+                ocr_parts.append(
+                    _ocr_bgr_array(
+                        bgr,
+                        lambda stage: progress_callback(stage, i + 1, total) if progress_callback else None,
+                    )
+                )
             ocr_text = "\n".join([p for p in ocr_parts if p])
             return ocr_text if len(clean_text(ocr_text)) > len(clean_text(full_text)) else full_text
-    except Exception:
+    except Exception as exc:
+        _INV_LOGGER.warning("Invoice PDF OCR fallback failed (%s): %s", file_path, exc)
         return full_text
 
 def save_excel_formatted(df: pd.DataFrame, output_file: str):
@@ -386,6 +456,7 @@ def run_invoice(path, recursive):
             
             if not full_text or len(clean_text(full_text)) < 10:
                 error_list.append(f"{f.name}\t提取文本失败")
+                bridge.update_progress(idx, len(valid), f"已完成发票扫描 ({idx}/{len(valid)})")
                 continue
 
             code, num, date_str, rate_str, pre_tax_str, tax_str, total_str = get_info_strict_code(full_text)
@@ -393,6 +464,7 @@ def run_invoice(path, recursive):
             
             if num_s and (code_s, num_s) in seen_invoices:
                 error_list.append(f"{f.name}\t与 {seen_invoices[(code_s, num_s)]} 重复，已跳过")
+                bridge.update_progress(idx, len(valid), f"已完成发票扫描 ({idx}/{len(valid)})")
                 continue
             
             if num_s: seen_invoices[(code_s, num_s)] = f.name
@@ -402,13 +474,14 @@ def run_invoice(path, recursive):
                 "税率": parse_rate(rate_str), "金额(不含税)": to_float(pre_tax_str),
                 "税额": to_float(tax_str), "价税合计": to_float(total_str)
             })
-            
+            bridge.update_progress(idx, len(valid), f"已完成发票扫描 ({idx}/{len(valid)})")
+
         if not data_list: return {"status": "error", "msg": "未提取到任何有效数据"}
-        
+
         out_file = folder / "发票汇总表.xlsx"
         df_out = pd.DataFrame(data_list)[["发票代码", "发票号码", "开票日期", "税率", "金额(不含税)", "税额", "价税合计"]]
         bridge.update_terminal("[*] \u6b63\u5728\u5199\u5165\u53d1\u7968\u6c47\u603b Excel...")
-        with tempfile.TemporaryDirectory(prefix=".invoice_", dir=str(folder)) as tmp_dir:
+        with tempfile.TemporaryDirectory(prefix=".invoice_", dir=str(folder), ignore_cleanup_errors=True) as tmp_dir:
             tmp_output = Path(tmp_dir) / out_file.name
             save_excel_formatted(df_out, str(tmp_output))
             out_file = publish_output(tmp_output, out_file)

@@ -24,11 +24,13 @@ import bridge
 _logger = logging.getLogger("app_api")
 _ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.4.0"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
     "run_rm_blank": "core_blank_page",
+    "preview_pdf_blank_pages": "core_blank_page",
+    "run_rm_blank_selected_pages": "core_blank_page",
     "run_pdf2word": "core_pdf2word",
     "run_split": "core_split",
     "handle_file_selection": "core_word_split",
@@ -43,8 +45,12 @@ LAZY_MODULE_MAP = {
     "run_invoice": "core_invoice",
     "run_diff": "core_diff",
     "run_ocr": "core_ocr",
+    "run_ocr_extract": "core_ocr_extract",
     "run_pdf_cleaner": "core_pdf_cleaner",
     "run_pdf_replace": "core_pdf_replace",
+    "run_pdf_merge": "core_pdf_merge",
+    "run_pdf_watermark": "core_pdf_watermark",
+    "run_pipeline": "core_pipeline",
 }
 
 _FILE_FILTERS = {
@@ -72,6 +78,14 @@ _FILE_FILTERS = {
         "webview": ("PDF 或图片 (*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp)", "PDF 文档 (*.pdf)", "图片文件 (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp)", "所有文件 (*.*)"),
         "tk": [("PDF 或图片", "*.pdf *.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp"), ("PDF 文档", "*.pdf"), ("图片文件", "*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp"), ("所有文件", "*.*")],
     },
+    "image": {
+        "webview": ("图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.tif;*.tiff)", "所有文件 (*.*)"),
+        "tk": [("图片文件", "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"), ("所有文件", "*.*")],
+    },
+    "pipeline": {
+        "webview": ("PDF / Office 文档 (*.pdf;*.docx;*.doc;*.xlsx;*.xls)", "PDF 文档 (*.pdf)", "Office 文档 (*.docx;*.doc;*.xlsx;*.xls)", "所有文件 (*.*)"),
+        "tk": [("PDF / Office 文档", "*.pdf *.docx *.doc *.xlsx *.xls"), ("PDF 文档", "*.pdf"), ("Office 文档", "*.docx *.doc *.xlsx *.xls"), ("所有文件", "*.*")],
+    },
 }
 
 _last_dir_lock = threading.Lock()
@@ -84,8 +98,36 @@ def _get_base_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
+_writable_log_dir_cache: Path | None = None
+
+
+def _get_writable_log_dir() -> Path:
+    global _writable_log_dir_cache
+    if _writable_log_dir_cache is not None:
+        return _writable_log_dir_cache
+    base_dir = _get_base_dir()
+    candidates = [base_dir / "logs"]
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        candidates.append(Path(local_app) / "QuanMoDoc" / "logs")
+    else:
+        candidates.append(Path.home() / ".quanmodoc" / "logs")
+    for cand in candidates:
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            probe = cand / ".write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            _writable_log_dir_cache = cand
+            return cand
+        except OSError:
+            continue
+    _writable_log_dir_cache = candidates[-1]
+    return _writable_log_dir_cache
+
+
 def _prefs_file() -> Path:
-    return _get_base_dir() / "logs" / "user_state.json"
+    return _get_writable_log_dir() / "user_state.json"
 
 
 def _get_last_dir() -> str:
@@ -157,6 +199,9 @@ def ask_file(file_filter: str = ""):
         except Exception as e:
             _logger.warning("Native file dialog failed, falling back to tkinter: %s", e)
 
+    if threading.current_thread() is not threading.main_thread():
+        return ""
+
     root = None
     try:
         root = tk.Tk()
@@ -171,6 +216,57 @@ def ask_file(file_filter: str = ""):
         if chosen:
             _remember_path_dir(chosen)
         return chosen
+    finally:
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+
+@bridge.expose
+def ask_files(file_filter: str = ""):
+    """多选本地文件对话框，返回文件路径列表。"""
+    spec = _FILE_FILTERS.get((file_filter or "").strip().lower())
+    initial_dir = _get_last_dir()
+    window = bridge.get_window()
+    if window is not None:
+        try:
+            dialog_type = getattr(webview, "FileDialog", None)
+            open_mode = dialog_type.OPEN if dialog_type is not None else webview.OPEN_DIALOG
+            kwargs = {"allow_multiple": True}
+            if initial_dir:
+                kwargs["directory"] = initial_dir
+            if spec:
+                kwargs["file_types"] = spec["webview"]
+            result = window.create_file_dialog(open_mode, **kwargs)
+            if result:
+                chosen = [str(x) for x in result if str(x).strip()]
+                if chosen:
+                    _remember_path_dir(chosen[0])
+                return chosen
+            return []
+        except Exception as e:
+            _logger.warning("Native multi-file dialog failed, falling back to tkinter: %s", e)
+
+    if threading.current_thread() is not threading.main_thread():
+        return []
+
+    root = None
+    try:
+        root = tk.Tk()
+        root.attributes("-topmost", True)
+        root.withdraw()
+        kwargs = {}
+        if initial_dir:
+            kwargs["initialdir"] = initial_dir
+        if spec:
+            kwargs["filetypes"] = spec["tk"]
+        chosen = filedialog.askopenfilenames(**kwargs)
+        result_list = [str(x) for x in (chosen or ()) if str(x).strip()]
+        if result_list:
+            _remember_path_dir(result_list[0])
+        return result_list
     finally:
         if root is not None:
             try:
@@ -198,6 +294,9 @@ def ask_folder():
             return ""
         except Exception as e:
             _logger.warning("Native folder dialog failed, falling back to tkinter: %s", e)
+
+    if threading.current_thread() is not threading.main_thread():
+        return ""
 
     root = None
     try:
@@ -251,6 +350,7 @@ def inspect_path(path_str: str):
                 "pages": None,
                 "encrypted": False,
                 "needs_pass": False,
+                "is_scanned_pdf": False,
             }
             if ext == ".pdf":
                 try:
@@ -260,6 +360,16 @@ def inspect_path(path_str: str):
                         info["needs_pass"] = bool(getattr(doc, "needs_pass", False))
                         if not info["needs_pass"]:
                             info["pages"] = len(doc)
+                            sample_n = min(3, len(doc))
+                            if sample_n > 0:
+                                has_img = False
+                                total_chars = 0
+                                for si in range(sample_n):
+                                    sp = doc[si]
+                                    total_chars += len((sp.get_text("text") or "").strip())
+                                    if sp.get_images(full=False):
+                                        has_img = True
+                                info["is_scanned_pdf"] = has_img and (total_chars < 15 * sample_n)
                 except Exception:
                     pass
             summary_parts = [ext.lstrip(".").upper() or "文件", info["size_text"]]
@@ -269,6 +379,8 @@ def inspect_path(path_str: str):
                 summary_parts.append("需打开密码")
             elif info["encrypted"]:
                 summary_parts.append("含权限限制")
+            elif info["is_scanned_pdf"]:
+                summary_parts.append("扫描版 PDF")
             info["summary"] = " · ".join(summary_parts)
             return {"status": "success", "msg": "", "data": info}
 
@@ -315,6 +427,64 @@ def inspect_path(path_str: str):
         return {"status": "error", "msg": "不支持的路径类型", "data": None}
     except Exception as e:
         return {"status": "error", "msg": str(e), "data": None}
+
+
+@bridge.expose
+def render_pdf_thumbnails(path_str: str, start_page: int = 1, limit: int = 24, thumb_width: int = 180):
+    """分页按需渲染 PDF 缩略图（低清 JPEG Base64），防止超大文档内存占用过高。"""
+    import base64
+    import io
+    from PIL import Image
+
+    raw = str(path_str or "").strip()
+    if not raw:
+        return {"status": "error", "msg": "请先选择 PDF 文件", "data": None}
+    try:
+        p = Path(raw).resolve()
+        if not p.is_file() or p.suffix.lower() != ".pdf":
+            return {"status": "error", "msg": "缩略图预览仅支持单个 PDF 文件", "data": None}
+        start_p = max(1, int(start_page or 1))
+        lim = max(1, min(36, int(limit or 24)))
+        tw = max(80, min(320, int(thumb_width or 180)))
+
+        import fitz
+        with _thumb_lock:
+            with fitz.open(str(p)) as doc:
+                if getattr(doc, "needs_pass", False):
+                    return {"status": "error", "msg": "PDF 受打开密码保护，无法预览缩略图", "data": None}
+                total_pages = len(doc)
+                if total_pages == 0:
+                    return {"status": "error", "msg": "PDF 不包含任何页面", "data": None}
+                start_p = min(start_p, total_pages)
+                end_p = min(total_pages, start_p + lim - 1)
+                thumbs = []
+                for pno in range(start_p, end_p + 1):
+                    page = doc[pno - 1]
+                    pw = max(1.0, float(page.rect.width))
+                    scale = tw / pw
+                    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                    with Image.frombytes("RGB", (pix.width, pix.height), pix.samples) as im:
+                        buf = io.BytesIO()
+                        im.save(buf, format="JPEG", quality=72)
+                        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                    thumbs.append({
+                        "page": pno,
+                        "width": pix.width,
+                        "height": pix.height,
+                        "data_url": f"data:image/jpeg;base64,{b64}",
+                    })
+        return {
+            "status": "success",
+            "msg": "",
+            "data": {
+                "total_pages": total_pages,
+                "start_page": start_p,
+                "end_page": end_p,
+                "thumbnails": thumbs,
+            },
+        }
+    except Exception as exc:
+        return {"status": "error", "msg": f"缩略图渲染失败: {exc}", "data": None}
 
 
 @bridge.expose
@@ -382,10 +552,35 @@ def get_system_status():
     )
     ocr_ok = tess_exe_ok and tessdata_ok
 
-    office_ok = sys.platform == "win32" and importlib.util.find_spec("win32com") is not None
-    rapidocr_ok = importlib.util.find_spec("rapidocr_onnxruntime") is not None
+    office_ok = False
+    if sys.platform == "win32" and importlib.util.find_spec("win32com") is not None:
+        try:
+            import winreg
+            for prog_id in ("Word.Application", "KWPS.Application", "Excel.Application", "KET.Application"):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog_id):
+                        office_ok = True
+                        break
+                except OSError:
+                    continue
+        except Exception:
+            office_ok = True
 
-    log_dir = base_dir / "logs"
+    onnx_ok = importlib.util.find_spec("onnxruntime") is not None
+    rapidocr_v3_spec = importlib.util.find_spec("rapidocr")
+    rapidocr_v3_ok = False
+    if onnx_ok and rapidocr_v3_spec is not None and rapidocr_v3_spec.origin:
+        models_dir = Path(rapidocr_v3_spec.origin).resolve().parent / "models"
+        custom_dir = base_dir / "runtime" / "rapidocr_models"
+        has_v6 = (models_dir / "PP-OCRv6_det_small.onnx").is_file() and (models_dir / "PP-OCRv6_rec_small.onnx").is_file()
+        has_v5 = (models_dir / "ch_PP-OCRv5_det_mobile.onnx").is_file() and (models_dir / "ch_PP-OCRv5_rec_mobile.onnx").is_file()
+        has_custom = custom_dir.is_dir() and any(custom_dir.glob("*det*.onnx")) and any(custom_dir.glob("*rec*.onnx"))
+        rapidocr_v3_ok = has_v6 or has_v5 or has_custom
+    rapidocr_legacy_ok = onnx_ok and importlib.util.find_spec("rapidocr_onnxruntime") is not None
+    rapidocr_ok = rapidocr_v3_ok or rapidocr_legacy_ok
+    rapid_tag = "RapidOCR PP-OCRv5/v6" if rapidocr_v3_ok else "RapidOCR PP-OCRv4"
+
+    log_dir = _get_writable_log_dir()
 
     return {
         "status": "success",
@@ -409,10 +604,10 @@ def get_system_status():
                 "ocr": {
                     "ok": rapidocr_ok or ocr_ok,
                     "detail": (
-                        "RapidOCR AI (PP-OCRv4) + Tesseract 双引擎就绪"
+                        f"{rapid_tag} (多进程) + Tesseract 双引擎就绪"
                         if (rapidocr_ok and ocr_ok)
                         else (
-                            "RapidOCR AI (PP-OCRv4) 引擎就绪"
+                            f"{rapid_tag} (多进程) 引擎就绪"
                             if rapidocr_ok
                             else ("仅 Tesseract 引擎就绪" if ocr_ok else "缺少本地 OCR 引擎")
                         )
@@ -425,6 +620,8 @@ def get_system_status():
 
 _com_lock = threading.Lock()
 _import_lock = threading.Lock()
+_thumb_lock = threading.Lock()
+_global_task_lock = threading.Lock()
 _run_state_lock = threading.Lock()
 _active_run_tasks = 0
 
@@ -435,10 +632,16 @@ COM_TASKS = {
     "run_word2pdf",
     "run_compress",
     "run_rm_blank",
+    "run_pipeline",
+}
+
+EXCLUSIVE_TASKS = {
+    "preview_pdf_blank_pages",
 }
 
 RAW_RETURN_TASKS = {
     "ask_file",
+    "ask_files",
     "ask_folder",
 }
 
@@ -501,7 +704,7 @@ class AppApi:
         except Exception as e:
             _logger.exception("Raw API task %s failed: %s", func_name, e)
             traceback.print_exc()
-            return ""
+            return [] if func_name == "ask_files" else ""
 
         finally:
             if com_initialized:
@@ -529,12 +732,20 @@ class AppApi:
     def _run_function(func_name, func, *args, **kwargs):
         global _active_run_tasks
         need_com = func_name in COM_TASKS
-        is_long_task = func_name.startswith("run_")
+        is_long_task = func_name.startswith("run_") or func_name in EXCLUSIVE_TASKS
         com_initialized = False
+        acquired_global = False
 
         try:
             _logger.info("Starting API task: %s", func_name)
             if is_long_task:
+                acquired_global = _global_task_lock.acquire(blocking=False)
+                if not acquired_global:
+                    return {
+                        "status": "error",
+                        "msg": "当前已有任务正在运行，请等待完成或先点击「停止任务」",
+                        "data": None,
+                    }
                 should_init_progress = False
                 with _run_state_lock:
                     if _active_run_tasks == 0:
@@ -563,14 +774,16 @@ class AppApi:
             }
 
         finally:
-            if is_long_task:
+            if is_long_task and acquired_global:
                 should_clear_progress = False
                 with _run_state_lock:
                     _active_run_tasks = max(0, _active_run_tasks - 1)
                     if _active_run_tasks == 0:
+                        bridge.reset_cancel()
                         should_clear_progress = True
                 if should_clear_progress:
                     bridge.update_progress(0, 0, "")
+                _global_task_lock.release()
             if com_initialized:
                 try:
                     pythoncom.CoUninitialize()
@@ -581,6 +794,17 @@ class AppApi:
     @staticmethod
     def _execute_with_guard(func_name, func, *args, **kwargs):
         if func_name in COM_TASKS:
+            if func_name == "get_word_outline":
+                if not _com_lock.acquire(blocking=False):
+                    return {
+                        "status": "error",
+                        "msg": "当前已有 Office 任务正在运行，请等待完成后再分析大纲",
+                        "data": None,
+                    }
+                try:
+                    return AppApi._run_function(func_name, func, *args, **kwargs)
+                finally:
+                    _com_lock.release()
             with _com_lock:
                 return AppApi._run_function(func_name, func, *args, **kwargs)
 

@@ -40,8 +40,13 @@ jobs:
           PYTHONIOENCODING: utf-8
           PYTHONUTF8: "1"
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install -r requirements.txt
+          # 避免 rapidocr-onnxruntime 带入 GUI 版 opencv-python 覆盖 opencv-python-headless
+          python -m pip uninstall -y opencv-python
+          python -m pip install --force-reinstall --no-deps "opencv-python-headless>=4.10,<4.12"
+          python -c "import importlib.metadata, cv2, numpy, rapidocr; from rapidocr import RapidOCR; print('cv2=', cv2.__version__, 'numpy=', numpy.__version__, 'rapidocr=', importlib.metadata.version('rapidocr'))"
 
       - name: Run regression tests
         shell: pwsh
@@ -53,16 +58,23 @@ jobs:
           PYTHONIOENCODING: utf-8
           PYTHONUTF8: "1"
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $refName = "${{ github.ref_name }}"
           if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
-            $version = $refName.TrimStart("v")
+            $rawVersion = $refName.TrimStart("v")
           } else {
-            $version = "2.3.${{ github.run_number }}"
+            $rawVersion = "2.4.${{ github.run_number }}"
+          }
+          $version = python -c "import build_modern; print(build_modern.format_version_tuple(build_modern.normalize_version('$rawVersion')))"
+          $version = $version.Trim()
+          if (-not $version) {
+            Write-Error "[FAIL] Failed to compute normalized APP_VERSION from '$rawVersion'"
+            exit 1
           }
 
           "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $env:APP_VERSION = $version
-          Write-Host "[OK] Windows product version: $version"
+          Write-Host "[OK] Windows product version: $version (from $rawVersion)"
           python build_modern.py
 
       - name: Verify build output
@@ -114,6 +126,31 @@ jobs:
               Write-Host "[OK] $appDir\$dir found"
             } else {
               Write-Error "[FAIL] $appDir\$dir not found"
+              exit 1
+            }
+          }
+
+          if (Test-Path "$appDir\${{ env.APP_NAME }}.exe.config") {
+            Write-Host "[OK] $appDir\${{ env.APP_NAME }}.exe.config found"
+          } else {
+            Write-Error "[FAIL] $appDir\${{ env.APP_NAME }}.exe.config not found"
+            exit 1
+          }
+
+          $onnxCount = (Get-ChildItem -Path "$appDir\_internal\rapidocr\models" -Filter "*.onnx" -ErrorAction SilentlyContinue | Measure-Object).Count
+          if ($onnxCount -ge 2) {
+            Write-Host "[OK] RapidOCR offline ONNX models bundled: $onnxCount files"
+          } else {
+            Write-Error "[FAIL] RapidOCR offline ONNX models missing in _internal\rapidocr\models (found $onnxCount)"
+            exit 1
+          }
+
+          foreach ($dll in @("Python.Runtime.dll", "ClrLoader.dll", "WebView2Loader.dll")) {
+            $found = Get-ChildItem -Path "$appDir\_internal" -Recurse -Filter $dll -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) {
+              Write-Host "[OK] Bundled DLL verified: $($found.FullName)"
+            } else {
+              Write-Error "[FAIL] Required DLL missing: $dll"
               exit 1
             }
           }
