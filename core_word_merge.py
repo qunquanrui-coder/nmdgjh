@@ -10,6 +10,7 @@ import pythoncom
 import win32com.client as win32
 
 import bridge
+import com_office
 from safe_output import publish_output
 
 
@@ -42,13 +43,22 @@ def _stop_heartbeat(stop_event, thread):
 
 
 @bridge.expose
-def run_word_merge(folder, out_name):
+def run_word_merge(
+    folder,
+    out_name,
+    insert_filename_heading=True,
+    break_type="page",
+    update_fields=False,
+):
     com_initialized = False
     word = None
     merged_doc = None
     state = {"stage": "启动 Word 引擎", "current": None, "total": None}
     stop_event, heartbeat_thread = _start_heartbeat("Word 合并", state)
     try:
+        chosen_break = str(break_type or "page").strip().lower()
+        if chosen_break not in ("page", "section", "none"):
+            chosen_break = "page"
         if not folder or not str(folder).strip():
             return {"status": "error", "msg": "请选择包含 Word 文件的文件夹"}
         root = Path(str(folder).strip()).resolve()
@@ -80,10 +90,13 @@ def run_word_merge(folder, out_name):
         state["stage"] = "创建 Word 进程"
         pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
         com_initialized = True
-        word = win32.DispatchEx("Word.Application")
+        word, _ = com_office.dispatch_word_app(win32.DispatchEx)
         word.Visible = word.ScreenUpdating = False
         word.DisplayAlerts = 0
-        word.AutomationSecurity = 3  # 禁止自动打开的文档运行宏
+        try:
+            word.AutomationSecurity = 3  # 禁止自动打开的文档运行宏
+        except Exception:
+            pass
 
         state["stage"] = "创建合并文档"
         merged_doc = word.Documents.Add()
@@ -97,18 +110,34 @@ def run_word_merge(folder, out_name):
             state.update({"stage": f"合并源文档 {src.name}", "current": idx, "total": len(files)})
             bridge.update_progress(idx - 1, len(files), f"合并 {src.name} ({idx}/{len(files)})")
             bridge.update_terminal(f"[{idx}/{len(files)}] 正在合并: {src.stem}")
-            if idx > 1:
-                merged_doc.Range(merged_doc.Content.End - 1).InsertBreak(7)
+            if idx > 1 and chosen_break != "none":
+                # 7 = wdPageBreak, 2 = wdSectionBreakNextPage（保留各章横向页面与独立页眉）
+                merged_doc.Range(merged_doc.Content.End - 1).InsertBreak(2 if chosen_break == "section" else 7)
+                if chosen_break == "section":
+                    try:
+                        new_sec = merged_doc.Sections(merged_doc.Sections.Count)
+                        for hf_idx in (1, 2, 3):
+                            try:
+                                new_sec.Headers(hf_idx).LinkToPrevious = False
+                            except Exception:
+                                pass
+                            try:
+                                new_sec.Footers(hf_idx).LinkToPrevious = False
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
 
-            rng = merged_doc.Range(merged_doc.Content.End - 1)
-            rng.Text = f"{src.stem}\n"
-            try:
-                rng.Style = -2  # wdStyleHeading1 (language-independent)
-            except Exception:
+            if insert_filename_heading:
+                rng = merged_doc.Range(merged_doc.Content.End - 1)
+                rng.Text = f"{src.stem}\n"
                 try:
-                    rng.Style = "标题 1"
+                    rng.Style = -2  # wdStyleHeading1 (language-independent)
                 except Exception:
-                    pass
+                    try:
+                        rng.Style = "标题 1"
+                    except Exception:
+                        pass
 
             # 先只读校验源文件可读性并立即释放句柄，随后优先采用无剪贴板 InsertFile，避免与用户 Ctrl+C 冲突
             source_doc = None
@@ -169,6 +198,56 @@ def run_word_merge(folder, out_name):
                         except Exception:
                             pass
             bridge.update_progress(idx, len(files), f"已合并 {idx}/{len(files)}")
+
+        if update_fields:
+            state.update({"stage": "刷新目录与全部域", "current": None, "total": None})
+            bridge.update_terminal("[*] 正在刷新合并文档目录与页码域...")
+            try:
+                merged_doc.Repaginate()
+            except Exception:
+                pass
+            updated_story = False
+            try:
+                for story in merged_doc.StoryRanges:
+                    cur = story
+                    guard = 0
+                    while cur is not None and guard < 256:
+                        guard += 1
+                        try:
+                            cur.Fields.Update()
+                            updated_story = True
+                        except Exception:
+                            pass
+                        try:
+                            cur = cur.NextStoryRange
+                        except Exception:
+                            break
+            except Exception:
+                pass
+            if not updated_story:
+                try:
+                    merged_doc.Fields.Update()
+                except Exception:
+                    pass
+            try:
+                for toc in merged_doc.TablesOfContents:
+                    toc.Update()
+            except Exception:
+                pass
+            try:
+                for tof in merged_doc.TablesOfFigures:
+                    tof.Update()
+            except Exception:
+                pass
+            try:
+                merged_doc.Repaginate()
+            except Exception:
+                pass
+            try:
+                for toc in merged_doc.TablesOfContents:
+                    toc.UpdatePageNumbers()
+            except Exception:
+                pass
 
         state.update({"stage": "保存合并文档", "current": None, "total": None})
         bridge.update_terminal(f"[*] 正在保存合并文档: {out_name}")

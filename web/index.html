@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>泉墨工坊 · QuanMoDoc</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <div class="toast-container" id="toast-container"></div>
@@ -29,7 +29,7 @@
       <div class="cmd-palette-list" id="cmd-palette-list"></div>
       <div class="cmd-palette-foot">
         <span>↑↓ 选择 · Enter 直达 · 点击 ★ 收藏常用工具</span>
-        <span>泉墨工坊 v2.5.0</span>
+        <span>泉墨工坊 v2.6.0</span>
       </div>
     </div>
   </div>
@@ -44,7 +44,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <h2>泉墨工坊</h2>
-              <span class="version-pill" id="app-version">v2.5.0</span>
+              <span class="version-pill" id="app-version">v2.6.0</span>
             </div>
             <div class="brand-sub">QuanMoDoc · 本地文档工坊</div>
           </div>
@@ -57,7 +57,7 @@
             <span class="dot"></span>
             <span id="sys-status-text">本地引擎已就绪</span>
           </span>
-          <span id="sys-status-count">20 工具</span>
+          <span id="sys-status-count">21 工具</span>
         </div>
       </div>
 
@@ -86,9 +86,15 @@
 
         <div class="nav-group" data-group="doc">
           <span>文档处理</span>
-          <span class="nav-group-count">12</span>
+          <span class="nav-group-count">13</span>
         </div>
-        <a href="#" class="nav-item" title="Word 排版规整" data-group="doc" data-view="wfmt" data-keywords="word docx 排版 标题 字体 字号 加粗 格式 规整 公文 标书 正文 表格 行距 段距 大纲 wfmt" onclick="switchView('wfmt', this); return false;">
+        <a href="#" class="nav-item" title="标书防废标体检" data-group="doc" data-view="tender" data-keywords="标书 体检 合规 废标 串标 黑名单 脱敏 元数据 批注 修订 占位符 tender sanitize" onclick="switchView('tender', this); return false;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg></span>
+          <span class="nav-label">标书防废标体检</span>
+          <span class="nav-pill-tag">NEW</span>
+          <span class="nav-running-dot"></span>
+        </a>
+        <a href="#" class="nav-item" title="Word 排版规整" data-group="doc" data-view="wfmt" data-keywords="word docx 排版 标题 字体 字号 加粗 格式 规整 公文 标书 正文 表格 图片 页眉 页码 行距 段距 大纲 wfmt" onclick="switchView('wfmt', this); return false;">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"></path><path d="M9 20h6"></path><path d="M12 4v16"></path></svg></span>
           <span class="nav-label">Word 排版规整</span>
           <span class="nav-pill-tag">NEW</span>
@@ -188,7 +194,7 @@
           <span class="nav-label">发票自动提取</span>
           <span class="nav-running-dot"></span>
         </a>
-        <a href="#" class="nav-item" title="文档差异比对" data-group="conv" data-view="diff" data-keywords="比对 对比 差异 word excel diff" onclick="switchView('diff', this); return false;">
+        <a href="#" class="nav-item" title="文档差异比对" data-group="conv" data-view="diff" data-keywords="比对 对比 差异 word excel pdf 补遗 澄清 diff" onclick="switchView('diff', this); return false;">
           <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1.5"></rect><rect x="14" y="4" width="7" height="16" rx="1.5"></rect><line x1="12" y1="2" x2="12" y2="22"></line></svg></span>
           <span class="nav-label">文档差异比对</span>
           <span class="nav-running-dot"></span>
@@ -235,21 +241,21 @@
           <div class="dashboard-grid">
             <div class="hero-panel">
               <div>
-                <div class="panel-kicker">QUANMODOC WORKBENCH · v2.5.0</div>
-                <h3>19 项本地文档引擎 + 自动化流水线已就绪</h3>
-                <p>集成 Word 多级标题排版、PDF 合并/水印/缩略图选页、PP-OCRv5/v6 多进程 AI 识别与一键流水线。全流程本地离线运行，自动隔离保护原文件。</p>
+                <div class="panel-kicker">QUANMODOC WORKBENCH · v2.6.0</div>
+                <h3>20 项本地文档引擎 + 自动化流水线已就绪</h3>
+                <p>专为标书与政企文档打造：内置标书防废标体检脱敏、交付级 Word 排版规整、PDF 按卷拆分/水印/合并、PP-OCRv5/v6 多进程 AI 识别与一键合规流水线。</p>
               </div>
               <div class="hero-badges">
-                <span class="hero-badge">Word 批量排版</span>
+                <span class="hero-badge">防废标体检脱敏</span>
+                <span class="hero-badge">Word 成品排版</span>
                 <span class="hero-badge">多进程 AI OCR</span>
-                <span class="hero-badge">一键流水线</span>
-                <span class="hero-badge">安全防覆盖</span>
+                <span class="hero-badge">一键合规流水线</span>
               </div>
             </div>
             <div class="metric-card metric-violet">
               <span>文档处理</span>
-              <strong>12</strong>
-              <small>排版 / 合并 / 水印 / 瘦身</small>
+              <strong>13</strong>
+              <small>体检 / 排版 / 合并 / 水印 / 瘦身</small>
             </div>
             <div class="metric-card metric-cyan">
               <span>转换与 AI 识别</span>
@@ -269,6 +275,36 @@
               <span>点击卡片即可直达对应工具，也可按 Ctrl+K 快速搜索或直接拖入文件</span>
             </div>
             <div class="quick-tool-grid" id="quick-tool-grid">
+              <button class="quick-tool-card" type="button" onclick="openDashboardTool('tender')">
+                <span class="quick-tool-badge cat-biz">
+                  <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>
+                </span>
+                <span class="quick-tool-body">
+                  <span class="quick-tool-title-row">
+                    <strong>标书防废标体检</strong>
+                    <span class="badge-ai-upgrade">NEW</span>
+                  </span>
+                  <small>黑名单串标排查、占位符/修订检测与一键元数据脱敏</small>
+                </span>
+              </button>
+              <button class="quick-tool-card" type="button" onclick="openDashboardTool('wfmt')">
+                <span class="quick-tool-badge cat-word">
+                  <svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"></path><path d="M9 20h6"></path><path d="M12 4v16"></path></svg>
+                </span>
+                <span class="quick-tool-body">
+                  <span class="quick-tool-title-row"><strong>Word 排版规整</strong></span>
+                  <small>多级标题、跨页表头、插图居中与页眉页码一键统一</small>
+                </span>
+              </button>
+              <button class="quick-tool-card" type="button" onclick="openDashboardTool('pipeline')">
+                <span class="quick-tool-badge cat-pdf">
+                  <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.5"></circle><circle cx="19" cy="6" r="2.5"></circle><circle cx="12" cy="18" r="2.5"></circle><path d="M7.5 6h9"></path><path d="M6.5 8.2L10.8 15.8"></path><path d="M17.5 8.2L13.2 15.8"></path></svg>
+                </span>
+                <span class="quick-tool-body">
+                  <span class="quick-tool-title-row"><strong>自动化流水线</strong></span>
+                  <small>排版、转 PDF、合并、页码、OCR、瘦身、脱敏一键串联</small>
+                </span>
+              </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('comp')">
                 <span class="quick-tool-badge cat-util">
                   <svg viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
@@ -278,33 +314,6 @@
                   <small>PDF / Word 按清晰度智能分级压缩，定额达标</small>
                 </span>
               </button>
-              <button class="quick-tool-card" type="button" onclick="openDashboardTool('pdfreplace')">
-                <span class="quick-tool-badge cat-pdf">
-                  <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
-                </span>
-                <span class="quick-tool-body">
-                  <span class="quick-tool-title-row"><strong>PDF 精准换页</strong></span>
-                  <small>图片 / PDF 页面替换，自动保留目录与内链</small>
-                </span>
-              </button>
-              <button class="quick-tool-card" type="button" onclick="openDashboardTool('p2w')">
-                <span class="quick-tool-badge cat-word">
-                  <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>
-                </span>
-                <span class="quick-tool-body">
-                  <span class="quick-tool-title-row"><strong>PDF 提取 Word</strong></span>
-                  <small>支持可编辑排版解析与防乱码纯图双模式</small>
-                </span>
-              </button>
-              <button class="quick-tool-card" type="button" onclick="openDashboardTool('rmblank')">
-                <span class="quick-tool-badge cat-util">
-                  <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-                </span>
-                <span class="quick-tool-body">
-                  <span class="quick-tool-title-row"><strong>空白页智能清理</strong></span>
-                  <small>Word / PDF 批量清理，修改前自动独立备份</small>
-                </span>
-              </button>
               <button class="quick-tool-card" type="button" onclick="openDashboardTool('ocr')">
                 <span class="quick-tool-badge cat-ocr">
                   <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 16l4-8 4 8"></path><line x1="9.5" y1="13.5" x2="14.5" y2="13.5"></line></svg>
@@ -312,18 +321,18 @@
                 <span class="quick-tool-body">
                   <span class="quick-tool-title-row">
                     <strong>PDF OCR 增强</strong>
-                    <span class="badge-ai-upgrade">AI 升级</span>
+                    <span class="badge-ai-upgrade">v5/v6</span>
                   </span>
-                  <small>RapidOCR + 模糊增强，无损嵌入可搜索文本层</small>
+                  <small>多进程并发 + 模糊/纠偏增强，无损嵌入可搜索文本层</small>
                 </span>
               </button>
-              <button class="quick-tool-card" type="button" onclick="openDashboardTool('inv')">
-                <span class="quick-tool-badge cat-biz">
-                  <svg viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"></path><line x1="8" y1="8" x2="16" y2="8"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+              <button class="quick-tool-card" type="button" onclick="openDashboardTool('pdfreplace')">
+                <span class="quick-tool-badge cat-pdf">
+                  <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
                 </span>
                 <span class="quick-tool-body">
-                  <span class="quick-tool-title-row"><strong>发票自动提取</strong></span>
-                  <small>PDF / 图片发票去重识别并汇总为规范 Excel</small>
+                  <span class="quick-tool-title-row"><strong>PDF 精准换页</strong></span>
+                  <small>图片 / PDF 页面替换，自动保留目录与内链</small>
                 </span>
               </button>
             </div>
@@ -598,6 +607,12 @@
                 </div>
                 <div class="path-meta" id="meta-rmblank-path"></div>
               </div>
+              <div class="checkbox-row">
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="rmblank-scanned">
+                  <span>同时检测扫描版 PDF 双面空白背面（自动裁边视觉判空，建议配合「PDF 预览确认」）</span>
+                </label>
+              </div>
               <div class="thumb-drawer" id="thumb-drawer-rmblank">
                 <div class="thumb-toolbar">
                   <span id="thumb-info-rmblank">检测到疑似空白页，勾选确认后点击右侧精准删除：</span>
@@ -682,10 +697,16 @@
                   <option value="split_fixed">定长拆分 (按每份固定页数)</option>
                   <option value="split_avg">平均拆分 (均分为 N 份)</option>
                   <option value="extract">范围提取 (截取指定起止页)</option>
+                  <option value="split_size">按体积分卷 (单卷 ≤ 指定 MB，保留书签)</option>
                 </select>
                 <span id="split-val-wrap" style="display:inline-flex;align-items:center;gap:8px;margin-left:8px">
                   <label style="width:auto" id="split-val-label">每份页数</label>
-                  <input type="number" id="split-val" value="10" min="1" style="width:92px;min-width:92px;flex:0 0 auto">
+                  <input type="number" id="split-val" value="10" min="1" step="any" style="width:92px;min-width:92px;flex:0 0 auto">
+                  <span id="split-size-presets" class="wm-preset-chips" style="display:none">
+                    <button type="button" class="wm-preset-chip" onclick="setSplitSizePreset(20)">20MB</button>
+                    <button type="button" class="wm-preset-chip" onclick="setSplitSizePreset(50)">50MB</button>
+                    <button type="button" class="wm-preset-chip" onclick="setSplitSizePreset(100)">100MB</button>
+                  </span>
                 </span>
                 <span id="split-range-wrap" style="display:none;align-items:center;gap:8px;margin-left:8px">
                   <label style="width:auto">起始页</label>
@@ -779,6 +800,22 @@
               <div class="input-group">
                 <label>输出文件名</label>
                 <input type="text" id="wmerge-name" value="合并版.docx" placeholder="输入合并后的文件名（自动补全 .docx）">
+                <label style="width:auto;margin-left:8px">章节衔接</label>
+                <select id="wmerge-break-type" style="width:170px;min-width:150px;flex:0 0 auto">
+                  <option value="page">插入分页符（默认）</option>
+                  <option value="section">下一页分节符（保横向页/页眉）</option>
+                  <option value="none">不插入分页（连续衔接）</option>
+                </select>
+              </div>
+              <div class="checkbox-row">
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="wmerge-insert-heading" checked>
+                  <span>按文件名自动插入一级标题（合并含封面文档建议取消）</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="wmerge-update-fields">
+                  <span>合并后自动刷新目录与全部域</span>
+                </label>
               </div>
             </div>
             <div class="action-bar">
@@ -937,6 +974,18 @@
                 </div>
                 <div class="path-meta" id="meta-w2p-path"></div>
               </div>
+              <div class="input-group">
+                <label>书签导出</label>
+                <select id="w2p-bookmark" style="width:180px;min-width:160px;flex:0 0 auto">
+                  <option value="标题" selected>按 Word 标题生成书签（推荐）</option>
+                  <option value="Word书签">按 Word 书签导出</option>
+                  <option value="无">不导出书签</option>
+                </select>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="w2p-rec" checked>
+                  <span>文件夹模式递归子目录</span>
+                </label>
+              </div>
               <div class="checkbox-row">
                 <label class="checkbox-pill">
                   <input type="checkbox" id="w2p-doc">
@@ -945,6 +994,14 @@
                 <label class="checkbox-pill">
                   <input type="checkbox" id="w2p-xls" checked>
                   <span>包含 Excel (.xlsx / .xls)</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="w2p-xls-fit" checked>
+                  <span>Excel 宽表自适应 1 页宽（防报价表劈页）</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="w2p-markup">
+                  <span>保留 Word 修订与批注（内审版）</span>
                 </label>
                 <label class="checkbox-pill">
                   <input type="checkbox" id="w2p-pdfa">
@@ -1031,14 +1088,14 @@
           <div class="glass-card">
             <div class="tool-tip">
               <span class="tool-tip-dot"></span>
-              <span>支持两个 .docx（含段落与合并表格去重比对）或两个 .xlsx（同时比对计算值与公式文本）深度比对，并生成高亮 Excel 差异报告。</span>
+              <span>支持两个 .docx（含段落、合并表格去重与页眉页脚）、两个 .xlsx（同时比对计算值与公式文本）或两个 .pdf（招标初版 vs 补遗澄清逐页比对），并生成着色自动换行 Excel 差异报告。</span>
             </div>
             <div class="form-grid">
               <div class="dropzone-picker">
                 <div class="input-group">
                   <label>原版本文件</label>
                   <div class="field-with-clear">
-                    <input type="text" id="diff-f1" readonly placeholder="选择基准版本 .docx 或 .xlsx">
+                    <input type="text" id="diff-f1" readonly placeholder="选择基准版本 .docx、.xlsx 或 .pdf">
                     <button type="button" class="clear-input-btn" title="清空" onclick="clearField('diff-f1')">×</button>
                   </div>
                   <button type="button" class="btn-secondary" onclick="selectFile('diff-f1', 'diff')">选文件</button>
@@ -1049,7 +1106,7 @@
                 <div class="input-group">
                   <label>修改后文件</label>
                   <div class="field-with-clear">
-                    <input type="text" id="diff-f2" readonly placeholder="选择修改后的同类型文件">
+                    <input type="text" id="diff-f2" readonly placeholder="选择修改后的同类型文件（.docx / .xlsx / .pdf）">
                     <button type="button" class="clear-input-btn" title="清空" onclick="clearField('diff-f2')">×</button>
                   </div>
                   <button type="button" class="btn-secondary" onclick="selectFile('diff-f2', 'diff')">选文件</button>
@@ -1080,15 +1137,16 @@
             <div class="form-grid">
               <div class="file-queue-box">
                 <div class="file-queue-header">
-                  <span style="font-size:0.84rem;font-weight:650;color:var(--text-strong)">待合并 PDF 队列 <span id="pdfmerge-count" style="color:var(--accent)">(0 份)</span></span>
+                  <span style="font-size:0.84rem;font-weight:650;color:var(--text-strong)">待合并 PDF 队列 <span id="pdfmerge-count" style="color:var(--accent)">(0 份)</span><span id="pdfmerge-summary" class="queue-summary-bar"></span></span>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     <button type="button" class="btn-secondary" style="min-height:32px" onclick="addFilesToQueue('pdfmerge', 'pdf')">添加多个 PDF</button>
                     <button type="button" class="btn-secondary" style="min-height:32px" onclick="addFolderToQueue('pdfmerge')">添加文件夹</button>
+                    <button type="button" class="btn-secondary" style="min-height:32px" onclick="sortFileQueueNatural('pdfmerge')">自然排序</button>
                     <button type="button" class="btn-secondary" style="min-height:32px" onclick="clearFileQueue('pdfmerge')">清空队列</button>
                   </div>
                 </div>
                 <div class="file-queue-list" id="queue-list-pdfmerge">
-                  <div class="file-queue-empty">暂无文件：点击上方添加多个 PDF，或直接将多个 PDF 拖入窗口</div>
+                  <div class="file-queue-empty">暂无文件：点击上方添加多个 PDF，或直接将多个 PDF 拖入窗口（支持拖拽列表行自由排序）</div>
                 </div>
               </div>
               <div class="input-group">
@@ -1106,6 +1164,10 @@
                 <label class="checkbox-pill">
                   <input type="checkbox" id="pdfmerge-bookmarks" checked>
                   <span>自动按原文件名生成一级书签并保留子书签</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="pdfmerge-pad-even">
+                  <span>双面打印偶数页补白（奇数页文档后自动补 1 页空白）</span>
                 </label>
               </div>
             </div>
@@ -1153,6 +1215,15 @@
                   <label style="width:auto">颜色</label>
                   <input type="color" id="pdfwm-color" value="#64748b" style="width:44px;height:36px;padding:2px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg)">
                 </div>
+                <div class="input-group">
+                  <label>标书快捷预设</label>
+                  <div class="wm-preset-chips">
+                    <button type="button" class="wm-preset-chip" onclick="applyWatermarkPreset('tender')">仅供本项目投标使用 复印无效</button>
+                    <button type="button" class="wm-preset-chip" onclick="applyWatermarkPreset('original')">正本（右上角）</button>
+                    <button type="button" class="wm-preset-chip" onclick="applyWatermarkPreset('copy')">副本（右上角）</button>
+                    <button type="button" class="wm-preset-chip" onclick="applyWatermarkPreset('internal')">内部审阅 严禁外传</button>
+                  </div>
+                </div>
               </div>
 
               <div id="pdfwm-image-opts" class="form-grid" style="display:none">
@@ -1169,16 +1240,30 @@
               <div id="pdfwm-style-opts" class="input-group">
                 <label>外观参数</label>
                 <label style="width:auto">透明度</label>
-                <input type="number" id="pdfwm-opacity" value="0.18" min="0.03" max="1" step="0.05" style="width:78px;min-width:78px;flex:0 0 auto">
+                <input type="number" id="pdfwm-opacity" value="0.18" min="0.03" max="1" step="0.05" style="width:74px;min-width:74px;flex:0 0 auto">
                 <span id="pdfwm-fontsize-wrap" style="display:inline-flex;align-items:center;gap:8px">
                   <label style="width:auto">字号</label>
-                  <input type="number" id="pdfwm-fontsize" value="30" min="8" max="140" style="width:74px;min-width:74px;flex:0 0 auto">
+                  <input type="number" id="pdfwm-fontsize" value="30" min="8" max="140" style="width:68px;min-width:68px;flex:0 0 auto">
                 </span>
                 <label style="width:auto">角度</label>
-                <input type="number" id="pdfwm-angle" value="35" min="-180" max="180" style="width:74px;min-width:74px;flex:0 0 auto">
+                <input type="number" id="pdfwm-angle" value="35" min="-180" max="180" style="width:68px;min-width:68px;flex:0 0 auto">
                 <label class="checkbox-pill">
-                  <input type="checkbox" id="pdfwm-tiled" checked>
+                  <input type="checkbox" id="pdfwm-tiled" checked onchange="syncWatermarkUI()">
                   <span>全页平铺矩阵</span>
+                </label>
+                <span id="pdfwm-pos-wrap" style="display:none;align-items:center;gap:6px">
+                  <label style="width:auto">单章定位</label>
+                  <select id="pdfwm-stamp-pos" style="width:106px;min-width:96px;flex:0 0 auto">
+                    <option value="center">居中</option>
+                    <option value="top_right">右上角</option>
+                    <option value="bottom_right">右下角</option>
+                    <option value="top_left">左上角</option>
+                    <option value="bottom_left">左下角</option>
+                  </select>
+                </span>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="pdfwm-underlay">
+                  <span>底层水印</span>
                 </label>
               </div>
 
@@ -1187,10 +1272,14 @@
                   <input type="checkbox" id="pdfwm-add-pagenum" onchange="syncWatermarkUI()">
                   <span>同时添加页码</span>
                 </label>
-                <label class="checkbox-pill" id="pdfwm-skip-first-wrap" style="display:none">
-                  <input type="checkbox" id="pdfwm-skip-first">
-                  <span>首页（封面）不加页码</span>
-                </label>
+                <span id="pdfwm-skip-wrap" style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <label style="width:auto;font-size:0.8rem;color:var(--muted)">跳过前 N 页（封面/目录）</label>
+                  <input type="number" id="pdfwm-skip-pages" value="0" min="0" max="500" style="width:66px;min-width:66px;flex:0 0 auto">
+                  <label class="checkbox-pill" id="pdfwm-skip-wm-wrap">
+                    <input type="checkbox" id="pdfwm-skip-wm">
+                    <span>跳过页同时不加水印</span>
+                  </label>
+                </span>
               </div>
 
               <div id="pdfwm-pagenum-opts" class="input-group" style="display:none">
@@ -1203,8 +1292,10 @@
                   <option value="top_center">顶部居中</option>
                   <option value="top_right">顶部右侧</option>
                 </select>
-                <label style="width:auto">起始页码</label>
-                <input type="number" id="pdfwm-pn-start" value="1" min="1" style="width:72px;min-width:72px;flex:0 0 auto">
+                <label style="width:auto">起始页</label>
+                <input type="number" id="pdfwm-pn-start" value="1" min="1" style="width:66px;min-width:66px;flex:0 0 auto">
+                <label style="width:auto">字号</label>
+                <input type="number" id="pdfwm-pn-size" value="10.5" min="6" max="36" step="0.5" style="width:66px;min-width:66px;flex:0 0 auto">
               </div>
             </div>
             <div class="action-bar">
@@ -1389,7 +1480,19 @@
                 </label>
                 <label class="checkbox-pill">
                   <input type="checkbox" id="wfmt-format-tables" onchange="syncWordFormatUI()">
-                  <span>同时规整表格字体</span>
+                  <span>同时规整表格（字体+防断页）</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="wfmt-format-images" onchange="syncWordFormatUI()">
+                  <span>插图等比缩放并居中</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="wfmt-format-hf" onchange="syncWordFormatUI()">
+                  <span>统一页眉与动态页码</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="wfmt-update-fields">
+                  <span>排版后刷新目录与域</span>
                 </label>
               </div>
 
@@ -1431,9 +1534,62 @@
                     <option value="7.5">六号 (7.5pt)</option>
                   </select>
                   <input type="color" id="wfmt-tbl-color" value="#000000" style="width:40px;height:38px;padding:2px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg)">
+                </div>
+                <div class="checkbox-row" style="padding-left:0">
                   <label class="checkbox-pill">
                     <input type="checkbox" id="wfmt-tbl-bold-hdr" checked>
                     <span>表格首行表头加粗</span>
+                  </label>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="wfmt-tbl-repeat-hdr" checked>
+                    <span>跨页自动重复表头</span>
+                  </label>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="wfmt-tbl-cant-split" checked>
+                    <span>禁止单行跨页劈裂</span>
+                  </label>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="wfmt-tbl-autofit" checked>
+                    <span>超宽表格自适应版心</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="wfmt-sub-box" id="wfmt-image-opts">
+                <div class="input-group">
+                  <label>插图规整</label>
+                  <label style="width:auto">最大宽占版心(%)</label>
+                  <input type="number" id="wfmt-img-pct" value="88" min="20" max="100" step="2" style="width:74px;min-width:74px;flex:0 0 auto">
+                  <select id="wfmt-img-mode" style="width:210px;min-width:180px;flex:0 0 auto">
+                    <option value="shrink_only" selected>仅缩小超宽图（保护小图不模糊）</option>
+                    <option value="fit_width">统一等比缩放到目标宽度</option>
+                  </select>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="wfmt-img-center" checked>
+                    <span>纯图段落居中并清除首行缩进</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="wfmt-sub-box" id="wfmt-hf-opts">
+                <div class="input-group">
+                  <label>页眉页码</label>
+                  <input type="text" id="wfmt-hf-text" placeholder="页眉文字（如：XX项目投标文件，留空不改页眉）" style="min-width:200px">
+                  <select id="wfmt-hf-align" style="width:110px;min-width:96px;flex:0 0 auto">
+                    <option value="center" selected>页眉居中</option>
+                    <option value="right">页眉靠右</option>
+                    <option value="left">页眉靠左</option>
+                  </select>
+                  <select id="wfmt-hf-pn" style="width:168px;min-width:146px;flex:0 0 auto">
+                    <option value="x_of_y" selected>页脚：第 X 页 共 Y 页</option>
+                    <option value="slash">页脚：X / Y</option>
+                    <option value="dash">页脚：- X -</option>
+                    <option value="plain">页脚：纯数字 X</option>
+                    <option value="none">不修改页脚页码</option>
+                  </select>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="wfmt-hf-skip-first" checked>
+                    <span>首页（封面）不显示</span>
                   </label>
                 </div>
               </div>
@@ -1442,6 +1598,109 @@
             <div class="action-bar">
               <span class="action-bar-note">单文件另存为 *_已排版.docx，文件夹输出至「已排版」子目录，原文件零改动</span>
               <button type="button" class="btn-primary" onclick="execTask('wfmt', this)">开始批量排版规整</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- NEW: 标书防废标体检与脱敏 -->
+        <div id="view-tender" class="tool-view">
+          <div class="glass-card">
+            <div class="tool-tip">
+              <span class="tool-tip-dot"></span>
+              <span>专为招投标交标前最后把关：全量排查旧项目/串标黑名单词、漏填必需信息、未完成占位符、未接受修订、批注、隐藏文字、低清图片与底层作者元数据；支持一键纯本地脱敏输出干净定稿。</span>
+            </div>
+            <div class="form-grid">
+              <div class="dropzone-picker">
+                <div class="input-group">
+                  <label>目标标书</label>
+                  <div class="field-with-clear">
+                    <input type="text" id="tender-path" readonly placeholder="选择单个 .docx / .pdf 标书，或包含多份标书的文件夹（支持直接拖拽）">
+                    <button type="button" class="clear-input-btn" title="清空" onclick="clearField('tender-path')">×</button>
+                  </div>
+                  <button type="button" class="btn-secondary" onclick="selectFile('tender-path', 'tender')">选文件</button>
+                  <button type="button" class="btn-secondary" onclick="selectFolder('tender-path')">选文件夹</button>
+                </div>
+                <div class="path-meta" id="meta-tender-path"></div>
+              </div>
+
+              <div class="tender-terms-grid">
+                <div class="tender-term-card">
+                  <label for="tender-blacklist">黑名单词 / 旧项目残留词（防串标排查）</label>
+                  <textarea id="tender-blacklist" placeholder="每行或逗号分隔输入需严查的旧项目名、旧招标编号、旧甲方单位、旧日期等&#10;例如：XX旧项目, ZB-2025-001, 原甲方名称"></textarea>
+                </div>
+                <div class="tender-term-card">
+                  <label for="tender-required">本次核心必需信息（核验是否漏填，可选）</label>
+                  <textarea id="tender-required" placeholder="输入每份标书必须出现的本次项目名称、招标编号或采购人全称&#10;全文未检测到时将标红高危预警"></textarea>
+                </div>
+              </div>
+
+              <div class="checkbox-row">
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="tender-chk-ph" checked>
+                  <span>未填占位符（XXX / ____ / 待补充 / TODO）</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="tender-chk-markup" checked>
+                  <span>未接受修订 / 批注 / 隐藏文字 / PDF 审阅注释</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="tender-chk-meta" checked>
+                  <span>作者/公司/修改人/XMP 元数据残留</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="tender-chk-img" checked>
+                  <span>低清图片预警</span>
+                </label>
+                <span style="display:inline-flex;align-items:center;gap:6px">
+                  <label style="width:auto;font-size:0.78rem;color:var(--muted)">最低 DPI</label>
+                  <input type="number" id="tender-min-dpi" value="100" min="36" max="600" style="width:68px;min-width:68px">
+                </span>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="tender-chk-blank" checked>
+                  <span>PDF 空白页检查</span>
+                </label>
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="tender-export-xlsx" checked>
+                  <span>导出着色 Excel 体检报告</span>
+                </label>
+              </div>
+
+              <div class="tender-san-box">
+                <div class="tender-san-title">一键防串标脱敏清理选项（另存为 *_已脱敏，原文件零改动）</div>
+                <div class="checkbox-row" style="padding-left:0">
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="tender-san-meta" checked>
+                    <span>清空作者 / 公司 / 模板 / XMP 元数据</span>
+                  </label>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="tender-san-rev" checked>
+                    <span>自动接受全部 Word 修订痕迹</span>
+                  </label>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="tender-san-cm" checked>
+                    <span>彻底删除全部 Word 批注</span>
+                  </label>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" id="tender-san-pdf-annot" checked>
+                    <span>移除 PDF 审阅批注（保留目录与超链接）</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="tender-report-box" id="tender-report-box">
+                <div class="tender-report-head">
+                  <div class="tender-stat-pills" id="tender-stat-pills"></div>
+                  <button type="button" class="queue-mini-btn" onclick="closeTenderReport()">收起体检明细</button>
+                </div>
+                <div class="tender-report-list" id="tender-report-list"></div>
+              </div>
+            </div>
+            <div class="action-bar">
+              <span class="action-bar-note">体检只读扫描原文件；脱敏另存为 *_已脱敏 或「已脱敏」子目录</span>
+              <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn-secondary" onclick="execTask('tendersan', this)">一键防串标脱敏清理</button>
+                <button type="button" class="btn-primary" onclick="execTask('tender', this)">开始标书防废标体检</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1456,15 +1715,16 @@
             <div class="form-grid">
               <div class="file-queue-box">
                 <div class="file-queue-header">
-                  <span style="font-size:0.84rem;font-weight:650;color:var(--text-strong)">输入文档队列 <span id="pipeline-count" style="color:var(--accent)">(0 份)</span></span>
+                  <span style="font-size:0.84rem;font-weight:650;color:var(--text-strong)">输入文档队列 <span id="pipeline-count" style="color:var(--accent)">(0 份)</span><span id="pipeline-summary" class="queue-summary-bar"></span></span>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     <button type="button" class="btn-secondary" style="min-height:32px" onclick="addFilesToQueue('pipeline', 'pipeline')">添加文件</button>
                     <button type="button" class="btn-secondary" style="min-height:32px" onclick="addFolderToQueue('pipeline')">添加文件夹</button>
+                    <button type="button" class="btn-secondary" style="min-height:32px" onclick="sortFileQueueNatural('pipeline')">自然排序</button>
                     <button type="button" class="btn-secondary" style="min-height:32px" onclick="clearFileQueue('pipeline')">清空</button>
                   </div>
                 </div>
                 <div class="file-queue-list" id="queue-list-pipeline">
-                  <div class="file-queue-empty">点击上方添加 PDF / Word / Excel / 图片，或直接拖入多份文档或文件夹</div>
+                  <div class="file-queue-empty">点击上方添加 PDF / Word / Excel / 图片，或直接拖入多份文档或文件夹（支持拖拽列表行排序）</div>
                 </div>
               </div>
 
@@ -1478,8 +1738,8 @@
                   <small>扫描件去黑边 → RapidOCR AI 增强 → 智能分级瘦身</small>
                 </button>
                 <button type="button" class="pipeline-preset-card" data-preset="tender_delivery" onclick="applyPipelinePreset('tender_delivery')">
-                  <strong>标书装订交付流</strong>
-                  <small>Office 转 PDF → 空白页清理 → PDF 合并 → 页码装订 → 瘦身</small>
+                  <strong>标书合规交付流</strong>
+                  <small>Word 排版 → Office 转 PDF → 空白页清理 → PDF 合并 → 页码 → 瘦身 → 脱敏</small>
                 </button>
                 <button type="button" class="pipeline-preset-card" data-preset="unlock_ocr" onclick="applyPipelinePreset('unlock_ocr')">
                   <strong>受限扫描件解密识别流</strong>
@@ -1499,6 +1759,7 @@
                 <button type="button" class="pipeline-step-chip" data-step="watermark" onclick="togglePipelineStep('watermark')">页码 / 水印装订</button>
                 <button type="button" class="pipeline-step-chip active" data-step="ocr" onclick="togglePipelineStep('ocr')">RapidOCR AI 增强</button>
                 <button type="button" class="pipeline-step-chip active" data-step="compress" onclick="togglePipelineStep('compress')">文档极限瘦身</button>
+                <button type="button" class="pipeline-step-chip" data-step="sanitize" onclick="togglePipelineStep('sanitize')">标书脱敏清理</button>
               </div>
               <div class="pipeline-chain-preview" id="pipeline-chain-preview">执行链路：Office 转 PDF → PDF 转图片 → 图片合成 PDF → RapidOCR AI 增强 → 文档极限瘦身</div>
 
@@ -1514,6 +1775,15 @@
                 </select>
                 <label style="width:auto;margin-left:8px">合并名称</label>
                 <input type="text" id="pipe-merge-name" value="流水线合并.pdf" style="width:160px;min-width:140px;flex:0 0 auto">
+              </div>
+              <div class="input-group" id="pipe-wm-opts" style="display:none">
+                <label>页码水印</label>
+                <label style="width:auto">跳过前 N 页（封面/目录）</label>
+                <input type="number" id="pipe-wm-skip-pages" value="1" min="0" max="500" style="width:68px;min-width:68px;flex:0 0 auto">
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="pipe-wm-sync-panel">
+                  <span>复用「PDF 水印与页码」面板全部文字/印章设置（未勾选时仅加页码）</span>
+                </label>
               </div>
               <div class="input-group" id="pipe-wfmt-opts" style="display:none">
                 <label>排版方案</label>
@@ -1575,6 +1845,7 @@
         <div class="result-banner-actions">
           <select class="relay-select" id="result-relay-select" style="display:none" onchange="relayOutputToTool(this)">
             <option value="">继续送到下一个工具...</option>
+            <option value="tender">→ 标书防废标体检</option>
             <option value="pipeline">→ 自动化流水线</option>
             <option value="wfmt">→ Word 排版规整</option>
             <option value="pdfmerge">→ PDF 合并与整理</option>
@@ -1623,6 +1894,6 @@
     </main>
   </div>
 
-  <script src="script.js?v=19"></script>
+  <script src="script.js?v=20"></script>
 </body>
 </html>

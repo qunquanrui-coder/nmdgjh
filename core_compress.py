@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import bridge
+import com_office
 from safe_output import new_output_file
 from dataclasses import dataclass
 import os
@@ -37,6 +38,42 @@ except Exception:
     cv2 = None
 
 
+def _is_opaque_smask(doc, smask_xref: int) -> bool:
+    """
+    通过 PyMuPDF 解码 SMask 像素判断软蒙版是否全不透明：
+    准确兼容 1/2/4/8-bit 色深、行尾填充位、/Decode [1 0] 反转蒙版与非 Flate 滤镜，避免误伤透明印章或文字蒙版。
+    """
+    if not smask_xref:
+        return True
+    try:
+        pix = fitz.Pixmap(doc, smask_xref)
+        if pix.n != 1 or not pix.samples:
+            return False
+        if np is not None:
+            arr = np.frombuffer(pix.samples, dtype=np.uint8)
+            return bool(arr.size > 0 and int(arr.min()) >= 250)
+        return min(pix.samples) >= 250
+    except Exception:
+        return False
+
+
+def _stage_ascii_gs_input(work_input: Path, tmp_dir: Path) -> Path:
+    """将 Ghostscript 输入暂存至 tmp_dir 下纯 ASCII 文件名，配合 cwd+相对路径彻底规避中文用户名与中文目录报错。"""
+    if work_input.parent == tmp_dir and work_input.name.isascii():
+        return work_input
+    ascii_candidate = tmp_dir / "gs_src_ascii.pdf"
+    shutil.copy2(work_input, ascii_candidate)
+    return ascii_candidate
+
+
+def _write_docx_zip_entry(zout: zipfile.ZipFile, item: zipfile.ZipInfo, data: bytes, compresslevel=None) -> None:
+    """构造独立的新 ZipInfo 写入条目，避免复用源 ZipInfo 导致忽略 ZIP_DEFLATED 或篡改共享对象。"""
+    new_info = zipfile.ZipInfo(item.filename, date_time=item.date_time)
+    new_info.compress_type = zipfile.ZIP_DEFLATED
+    if compresslevel is not None:
+        zout.writestr(new_info, data, compresslevel=compresslevel)
+    else:
+        zout.writestr(new_info, data)
 def _copy_to_unique_output(source: Path, desired: Path) -> Path:
     # Compression may select the original file itself; copying ensures that
     # later edits to the result cannot alter the input via a shared hard link.
@@ -304,6 +341,8 @@ def _encode_image_bytes(
             bg = Image.new("RGB", rgba.size, (255, 255, 255))
             bg.paste(rgba, mask=rgba.split()[-1])
             out_img = bg
+        elif out_img.mode == "1":
+            out_img = out_img.convert("L")
         elif out_img.mode not in ("RGB", "L"):
             out_img = out_img.convert("RGB")
         save_kwargs = {
@@ -436,13 +475,14 @@ def fmt_size_factory(unit: str):
     return fmt_sz
 
 
-def run_process_with_heartbeat(cmd, stage_name: str, heartbeat_sec: int = 3):
+def run_process_with_heartbeat(cmd, stage_name: str, heartbeat_sec: int = 3, cwd: Optional[str] = None):
     """
     用 Popen 运行长任务，并定时输出心跳，支持实时响应用户中止。
     返回进程退出码（-999 表示中止）。
     """
     proc = subprocess.Popen(
         cmd,
+        cwd=cwd,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -524,6 +564,11 @@ def run_single_gs_compress(
     round_index: int,
     round_total: int,
 ):
+    use_rel = input_pdf.parent == output_pdf.parent and input_pdf.name.isascii() and output_pdf.name.isascii()
+    out_arg = output_pdf.name if use_rel else output_pdf.as_posix()
+    in_arg = input_pdf.name if use_rel else input_pdf.as_posix()
+    gs_cwd = str(output_pdf.parent) if use_rel else None
+
     cmd = [
         gs_path,
         "-sDEVICE=pdfwrite",
@@ -545,8 +590,8 @@ def run_single_gs_compress(
         f"-dMonoImageResolution={dpi}",
         "-dMonoImageDownsampleThreshold=1.0",
         "-dMonoImageDownsampleType=/Bicubic",
-        f"-sOutputFile={output_pdf.as_posix()}",
-        input_pdf.as_posix(),
+        f"-sOutputFile={out_arg}",
+        in_arg,
     ]
 
     # 中小文件可开重复图像检测；大文件为了速度关闭
@@ -557,6 +602,7 @@ def run_single_gs_compress(
         cmd,
         stage_name=f"Ghostscript 第 {round_index}/{round_total} 轮压缩",
         heartbeat_sec=3,
+        cwd=gs_cwd,
     )
 
 
@@ -670,10 +716,17 @@ def _smart_compress_pdf_pass(
                 skipped_count += 1
                 continue
 
-            # 跳过带透明蒙版、1-bit 黑白扫描图（通常已是极小 CCITT/JBIG2）或 CMYK 四通道图
-            if extracted.get("smask", 0) != 0:
+            # 跳过带半透明蒙版、显式/色键 /Mask、1-bit 黑白扫描图或 CMYK 四通道图（若 SMask 全不透明则放行参与智能压缩）
+            smask_xref = extracted.get("smask", 0)
+            if smask_xref != 0 and not _is_opaque_smask(doc, smask_xref):
                 skipped_count += 1
                 continue
+            try:
+                if doc.xref_get_key(xref, "Mask")[0] != "null":
+                    skipped_count += 1
+                    continue
+            except Exception:
+                pass
             if extracted.get("bpc", 8) <= 1:
                 skipped_count += 1
                 continue
@@ -945,7 +998,7 @@ def _smart_compress_docx(
         out_t = tmp_dir / "repacked.docx"
         with zipfile.ZipFile(out_t, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
             for item in item_list:
-                zout.writestr(item, item_data[item.filename])
+                _write_docx_zip_entry(zout, item, item_data[item.filename], compresslevel=9)
         final = original_input.parent / f"{original_input.stem}_compressed.docx"
         final = _copy_to_unique_output(out_t, final)
         return {"status": "success", "msg": f"压缩完成：{final.name}", "data": {"output_path": str(final)}}
@@ -961,127 +1014,110 @@ def _smart_compress_docx(
     encode_cache: Dict[Tuple[str, int, int, bool], bytes] = {}
     max_iters = 6
 
+    # 预计算非媒体条目的 ZIP 压缩开销（仅测一次），二分阶段纯内存估算大小，收敛后再写盘提速 3x~5x
+    non_media_buf = io.BytesIO()
+    with zipfile.ZipFile(non_media_buf, "w", compression=zipfile.ZIP_DEFLATED) as zbase:
+        for item in item_list:
+            if item.filename not in media_profiles:
+                _write_docx_zip_entry(zbase, item, item_data[item.filename])
+    base_non_media_bytes = non_media_buf.tell()
+
+    def _eval_docx_pressure(pressure: float):
+        est_media_bytes = 0
+        chosen_map: Dict[str, bytes] = {}
+        tier_replaced = {"high": 0, "medium": 0, "low": 0}
+        for fname, profile in media_profiles.items():
+            data = item_data[fname]
+            should_comp, scale, quality, quantize_png = compute_smart_image_plan(profile, pressure)
+            if not should_comp:
+                chosen_map[fname] = data
+                est_media_bytes += len(data) + 96
+                continue
+            fmt = "JPEG" if fname.lower().endswith((".jpg", ".jpeg")) else "PNG"
+            cache_key = (fname, int(round(scale * 1000)), quality, quantize_png if fmt == "PNG" else False)
+            encoded = encode_cache.get(cache_key)
+            if encoded is None:
+                try:
+                    with Image.open(io.BytesIO(data)) as img:
+                        encoded = _encode_image_bytes(
+                            img,
+                            target_format=fmt,
+                            scale=scale,
+                            quality=quality,
+                            quantize_png=(quantize_png if fmt == "PNG" else False),
+                        )
+                except Exception:
+                    encoded = data
+                encode_cache[cache_key] = encoded
+            if len(encoded) < len(data):
+                chosen_map[fname] = encoded
+                est_media_bytes += len(encoded) + 96
+                tier_replaced[profile.tier] += 1
+            else:
+                chosen_map[fname] = data
+                est_media_bytes += len(data) + 96
+        return base_non_media_bytes + est_media_bytes, chosen_map, tier_replaced
+
+    def _materialize_docx(out_path: Path, chosen_map: Dict[str, bytes], pressure: float, tier_replaced: Dict[str, int], label_prefix: str):
+        with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for item in item_list:
+                fname = item.filename
+                _write_docx_zip_entry(zout, item, chosen_map.get(fname, item_data[fname]))
+        actual_sz = os.path.getsize(out_path)
+        safe_update_terminal(
+            f"[*] {label_prefix}: 压力={int(pressure*100)}% | "
+            f"实际压缩 高清 {tier_replaced['high']} / 普通 {tier_replaced['medium']} / 低清 {tier_replaced['low']} 张 -> {fmt_sz(actual_sz)}"
+        )
+        candidates.append({
+            "path": out_path,
+            "size": actual_sz,
+            "param": f"智能分级(压力 {int(pressure*100)}%)",
+        })
+        return actual_sz
+
+    best_est_tuple = None
+    best_under_tuple = None
+
     for i in range(max_iters):
         if not ui_alive():
             return {"status": "cancelled", "msg": "任务已由用户中止。"}
 
         mid_p = (low_p + high_p) / 2.0
-        bridge.update_progress(20 + int((i + 1) * 70 / max_iters), 100, f"Word 智能压缩迭代 {i+1}/{max_iters} (压力 {int(mid_p*100)}%)")
-        out_t = tmp_dir / f"smart_w_{i+1}_{int(mid_p*100)}.docx"
-        tier_replaced = {"high": 0, "medium": 0, "low": 0}
+        bridge.update_progress(20 + int((i + 1) * 60 / max_iters), 100, f"Word 智能估算迭代 {i+1}/{max_iters} (压力 {int(mid_p*100)}%)")
+        est_sz, chosen_map, tier_replaced = _eval_docx_pressure(mid_p)
+        if best_est_tuple is None or abs(est_sz - target_b) < abs(best_est_tuple[0] - target_b):
+            best_est_tuple = (est_sz, mid_p, chosen_map, tier_replaced)
+        if est_sz <= target_b:
+            if best_under_tuple is None or est_sz > best_under_tuple[0]:
+                best_under_tuple = (est_sz, mid_p, chosen_map, tier_replaced)
 
-        with zipfile.ZipFile(out_t, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for item in item_list:
-                fname = item.filename
-                data = item_data[fname]
-                profile = media_profiles.get(fname)
+        if ideal_floor <= est_sz <= target_b:
+            safe_update_terminal(f"[*] Word 内存估算命中理想区间（压力 {int(mid_p*100)}%，预计 {fmt_sz(est_sz)}）")
+            break
+        if est_sz > target_b:
+            low_p = mid_p
+        else:
+            high_p = mid_p
 
-                if profile is None:
-                    zout.writestr(item, data)
-                    continue
+    pick = best_under_tuple or best_est_tuple
+    tested_max = False
+    if pick is not None:
+        _, pick_p, pick_map, pick_tiers = pick
+        bridge.update_progress(86, 100, "正在打包 Word 压缩成品...")
+        actual_sz = _materialize_docx(tmp_dir / f"smart_w_{int(pick_p*100)}.docx", pick_map, pick_p, pick_tiers, "Word 智能收敛落盘")
+        if pick_p >= 0.999:
+            tested_max = True
+        if actual_sz > target_b and pick_p < 0.99:
+            adj_p = min(1.0, pick_p + max(0.12, (actual_sz - target_b) / max(actual_sz, 1.0)))
+            _, adj_map, adj_tiers = _eval_docx_pressure(adj_p)
+            _materialize_docx(tmp_dir / f"smart_w_adj_{int(adj_p*100)}.docx", adj_map, adj_p, adj_tiers, "Word 智能微调落盘")
+            if adj_p >= 0.999:
+                tested_max = True
 
-                should_comp, scale, quality, quantize_png = compute_smart_image_plan(profile, mid_p)
-                if not should_comp:
-                    zout.writestr(item, data)
-                    continue
-
-                fmt = "JPEG" if fname.lower().endswith((".jpg", ".jpeg")) else "PNG"
-                cache_key = (fname, int(round(scale * 1000)), quality, quantize_png if fmt == "PNG" else False)
-                encoded = encode_cache.get(cache_key)
-                if encoded is None:
-                    try:
-                        with Image.open(io.BytesIO(data)) as img:
-                            encoded = _encode_image_bytes(
-                                img,
-                                target_format=fmt,
-                                scale=scale,
-                                quality=quality,
-                                quantize_png=(quantize_png if fmt == "PNG" else False),
-                            )
-                    except Exception:
-                        encoded = data
-                    encode_cache[cache_key] = encoded
-
-                # 防膨胀保护：只有确实变小才替换
-                if len(encoded) < len(data):
-                    zout.writestr(item, encoded)
-                    tier_replaced[profile.tier] += 1
-                else:
-                    zout.writestr(item, data)
-
-        if out_t.exists():
-            current_size = os.path.getsize(out_t)
-            safe_update_terminal(
-                f"[*] Word 智能迭代 {i+1}/{max_iters}: 压力={int(mid_p*100)}% | "
-                f"实际压缩 高清 {tier_replaced['high']} / 普通 {tier_replaced['medium']} / 低清 {tier_replaced['low']} 张"
-            )
-            safe_update_terminal(
-                f" └─ 当前参数产出大小: {fmt_sz(current_size)} (目标大小: {fmt_sz(target_b)})"
-            )
-
-            candidates.append({
-                "path": out_t,
-                "size": current_size,
-                "param": f"智能分级(压力 {int(mid_p*100)}%)",
-            })
-
-            if ideal_floor <= current_size <= target_b:
-                safe_update_terminal("[*] 已命中 Word 理想压缩区间，停止继续迭代")
-                break
-
-            if current_size > target_b:
-                low_p = mid_p
-            else:
-                high_p = mid_p
-
-    # 若仍全部高于目标大小，补测一次满压力 1.0
-    if candidates and all(c["size"] > target_b for c in candidates):
-        out_max = tmp_dir / "smart_w_max.docx"
-        tier_replaced = {"high": 0, "medium": 0, "low": 0}
-        with zipfile.ZipFile(out_max, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for item in item_list:
-                fname = item.filename
-                data = item_data[fname]
-                profile = media_profiles.get(fname)
-                if profile is None:
-                    zout.writestr(item, data)
-                    continue
-                should_comp, scale, quality, quantize_png = compute_smart_image_plan(profile, 1.0)
-                if not should_comp:
-                    zout.writestr(item, data)
-                    continue
-                fmt = "JPEG" if fname.lower().endswith((".jpg", ".jpeg")) else "PNG"
-                cache_key = (fname, int(round(scale * 1000)), quality, quantize_png if fmt == "PNG" else False)
-                encoded = encode_cache.get(cache_key)
-                if encoded is None:
-                    try:
-                        with Image.open(io.BytesIO(data)) as img:
-                            encoded = _encode_image_bytes(
-                                img,
-                                target_format=fmt,
-                                scale=scale,
-                                quality=quality,
-                                quantize_png=(quantize_png if fmt == "PNG" else False),
-                            )
-                    except Exception:
-                        encoded = data
-                    encode_cache[cache_key] = encoded
-                if len(encoded) < len(data):
-                    zout.writestr(item, encoded)
-                    tier_replaced[profile.tier] += 1
-                else:
-                    zout.writestr(item, data)
-        if out_max.exists():
-            sz_max = os.path.getsize(out_max)
-            safe_update_terminal(
-                f"[*] Word 智能满压力兜底: 压力=100% | "
-                f"实际压缩 高清 {tier_replaced['high']} / 普通 {tier_replaced['medium']} / 低清 {tier_replaced['low']} 张 -> {fmt_sz(sz_max)}"
-            )
-            candidates.append({
-                "path": out_max,
-                "size": sz_max,
-                "param": "智能分级(压力 100%)",
-            })
+    # 若仍全部高于目标大小且尚未测满压力，补测一次满压力 1.0
+    if not tested_max and candidates and all(c["size"] > target_b for c in candidates):
+        _, max_map, max_tiers = _eval_docx_pressure(1.0)
+        _materialize_docx(tmp_dir / "smart_w_max.docx", max_map, 1.0, max_tiers, "Word 智能满压力兜底")
 
     encode_cache.clear()
     best, choose_msg = choose_best_candidate(
@@ -1256,7 +1292,7 @@ def _pymupdf_deep_compress_pdf_pass(
             for info in (page.get_images(full=True) or []):
                 xref = info[0]
                 smask = info[1] if len(info) > 1 else 0
-                if xref in seen_xrefs or smask:
+                if xref in seen_xrefs or (smask and not _is_opaque_smask(doc, smask)):
                     continue
                 seen_xrefs.add(xref)
                 try:
@@ -1265,8 +1301,15 @@ def _pymupdf_deep_compress_pdf_pass(
                     continue
                 if not extracted or not extracted.get("image"):
                     continue
+                if extracted.get("bpc", 8) <= 1:
+                    continue
                 if extracted.get("colorspace", 3) == 4:
                     continue
+                try:
+                    if doc.xref_get_key(xref, "Mask")[0] != "null":
+                        continue
+                except Exception:
+                    pass
                 img_bytes = extracted["image"]
                 try:
                     stream_len = len(doc.xref_stream_raw(xref))
@@ -1367,8 +1410,11 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                 doc = None
                 pythoncom.CoInitialize()
                 try:
-                    word = win32com.client.DispatchEx("Word.Application")
-                    word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+                    word, _ = com_office.dispatch_word_app(win32com.client.DispatchEx)
+                    try:
+                        word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+                    except Exception:
+                        pass
                     word.Visible = False
                     word.DisplayAlerts = 0
                     doc = word.Documents.Open(
@@ -1399,6 +1445,14 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
 
             # ================== 引擎 A：PDF 压缩逻辑 ==================
             if ext == ".pdf":
+                if fitz is not None:
+                    try:
+                        with fitz.open(str(in_p)) as _chk_doc:
+                            if getattr(_chk_doc, "needs_pass", False):
+                                return {"status": "error", "msg": "PDF 已加密保护，请先使用「PDF 权限解密」工具解除密码后再压缩。"}
+                    except Exception:
+                        pass
+
                 mode_label = "智能清晰度分级" if use_smart else "传统统一 DPI"
                 safe_update_terminal(f"[*] 智能路由：启动 PDF 压缩引擎（{mode_label}）")
 
@@ -1502,6 +1556,7 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                         if fast_mode:
                             safe_update_terminal("[*] 检测到大体积 PDF，自动启用快速压缩策略")
 
+                        gs_input_pdf = _stage_ascii_gs_input(work_input, tmp_dir)
                         max_iters = 3
                         dpi_round1 = estimate_initial_dpi(work_size, target_b)
                         dpis = [dpi_round1]
@@ -1516,10 +1571,10 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
 
                             out_t = tmp_dir / f"gs_round_{i+1}_{dpi}.pdf"
 
-                            # 始终基于 work_input 重采样，避免“回提 DPI”时基于已降采样文件二次劣化
+                            # 始终基于 work_input(ASCII安全路径) 重采样，避免中文路径异常与回提 DPI 二次劣化
                             rc = run_single_gs_compress(
                                 gs_path=gs,
-                                input_pdf=work_input,
+                                input_pdf=gs_input_pdf,
                                 output_pdf=out_t,
                                 dpi=dpi,
                                 fast_mode=fast_mode,
@@ -1688,11 +1743,11 @@ def _compress_single_file(original_input: Path, target_val: float, unit: str, us
                                             img.save(img_byte_arr, format="PNG", optimize=True)
 
                                         new_bytes = img_byte_arr.getvalue()
-                                        zout.writestr(item, new_bytes if len(new_bytes) < len(data) else data)
+                                        _write_docx_zip_entry(zout, item, new_bytes if len(new_bytes) < len(data) else data)
                                 except Exception:
-                                    zout.writestr(item, data)
+                                    _write_docx_zip_entry(zout, item, data)
                             else:
-                                zout.writestr(item, data)
+                                _write_docx_zip_entry(zout, item, data)
 
                     if out_t.exists():
                         current_size = os.path.getsize(out_t)

@@ -17,6 +17,10 @@ try:
     import docx
 except Exception:
     docx = None
+try:
+    import fitz
+except Exception:
+    fitz = None
 
 
 def _start_heartbeat(label, state, interval=5):
@@ -68,16 +72,67 @@ def _read_docx_lines(path: Path, progress=None):
                 seen_tcs = set()
                 for row_no, row in enumerate(table.rows, 1):
                     for col_no, cell in enumerate(row.cells, 1):
-                        tc_id = id(cell._tc)
-                        if tc_id in seen_tcs:
+                        tc = cell._tc
+                        if tc in seen_tcs:
                             continue
-                        seen_tcs.add(tc_id)
+                        seen_tcs.add(tc)
                         label = f"{location}表格{table_no}第{row_no}行第{col_no}列："
                         read_blocks(cell, cell._tc, label)
             if progress and len(lines) and len(lines) % 200 == 0:
                 progress("读取 Word 段落与表格", len(lines), None)
 
     read_blocks(d, d.element.body)
+
+    # 仅追加当前节生效的页眉/页脚文本（尊重 different_first_page 与 odd_and_even_pages，避免误读隐藏旧 XML）
+    seen_hf = set()
+    use_even = bool(getattr(d.settings, "odd_and_even_pages_header_footer", False))
+    for s_idx, sec in enumerate(d.sections, 1):
+        hf_pairs = [
+            (f"第{s_idx}节页眉：", sec.header),
+            (f"第{s_idx}节页脚：", sec.footer),
+        ]
+        if getattr(sec, "different_first_page_header_footer", False):
+            hf_pairs.extend([
+                (f"第{s_idx}节首页页眉：", sec.first_page_header),
+                (f"第{s_idx}节首页页脚：", sec.first_page_footer),
+            ])
+        if use_even:
+            hf_pairs.extend([
+                (f"第{s_idx}节偶数页眉：", sec.even_page_header),
+                (f"第{s_idx}节偶数页脚：", sec.even_page_footer),
+            ])
+        for hf_lbl, hf in hf_pairs:
+            if hf is None:
+                continue
+            hf_el = getattr(hf, "_element", None)
+            if hf_el is None or hf_el in seen_hf:
+                continue
+            seen_hf.add(hf_el)
+            read_blocks(hf, hf_el, hf_lbl)
+
+    return lines
+
+
+def _read_pdf_lines(path: Path, progress=None):
+    """提取 PDF 纯文本行（页码保存在元组首项，不拼入待比对文本，避免插入封面导致全篇页码漂移误报）。"""
+    if fitz is None:
+        raise RuntimeError("缺少 PyMuPDF 依赖，无法比对 PDF 文档")
+    lines = []
+    with fitz.open(str(path)) as doc:
+        if getattr(doc, "needs_pass", False):
+            raise ValueError(f"PDF「{path.name}」已加密，请先使用「PDF 权限解密」后再比对")
+        total_pages = len(doc)
+        for p_idx in range(total_pages):
+            if bridge.is_cancelled():
+                raise InterruptedError("比对任务已由用户中止")
+            page = doc[p_idx]
+            raw = page.get_text("text") or ""
+            for ln in raw.splitlines():
+                txt = ln.strip()
+                if txt:
+                    lines.append((p_idx + 1, txt))
+            if progress and ((p_idx + 1) % 20 == 0 or p_idx + 1 == total_pages):
+                progress(f"提取 PDF 文本 ({path.name})", p_idx + 1, total_pages)
     return lines
 
 
@@ -98,7 +153,15 @@ def _format_range(start_idx: int, end_idx: int) -> str:
     return f"{start_idx + 1}-{end_idx}"
 
 
-def _diff_text(a_lines, b_lines, progress=None):
+def _format_pdf_page_span(items, start_idx: int, end_idx: int) -> str:
+    if start_idx >= end_idx:
+        return "-"
+    pages = [items[k][0] for k in range(start_idx, end_idx)]
+    p_min, p_max = min(pages), max(pages)
+    return f"第{p_min}页" if p_min == p_max else f"第{p_min}-{p_max}页"
+
+
+def _diff_text(a_lines, b_lines, progress=None, pdf_mode: bool = False):
     a = [x[1] for x in a_lines]
     b = [x[1] for x in b_lines]
     if progress:
@@ -112,13 +175,22 @@ def _diff_text(a_lines, b_lines, progress=None):
             progress("扫描段落变更", idx, total)
         if tag == "equal":
             continue
-        changes.append({
-            "类型": tag,
-            "原段落区间": _format_range(i1, i2),
-            "新段落区间": _format_range(j1, j2),
-            "原内容": "\n".join(a[i1:i2]),
-            "修改后": "\n".join(b[j1:j2]),
-        })
+        if pdf_mode:
+            changes.append({
+                "类型": tag,
+                "原段落区间": _format_pdf_page_span(a_lines, i1, i2),
+                "新段落区间": _format_pdf_page_span(b_lines, j1, j2),
+                "原内容": "\n".join(f"[P{a_lines[k][0]}] {a[k]}" for k in range(i1, i2)),
+                "修改后": "\n".join(f"[P{b_lines[k][0]}] {b[k]}" for k in range(j1, j2)),
+            })
+        else:
+            changes.append({
+                "类型": tag,
+                "原段落区间": _format_range(i1, i2),
+                "新段落区间": _format_range(j1, j2),
+                "原内容": "\n".join(a[i1:i2]),
+                "修改后": "\n".join(b[j1:j2]),
+            })
     return changes
 
 
@@ -148,6 +220,13 @@ def _write_styled_report(out: Path, df: pd.DataFrame, is_word: bool):
 
         header_fill = PatternFill("solid", fgColor="1F4E79")
         header_font = Font(color="FFFFFF", bold=True)
+        wrap_top = Alignment(wrap_text=True, vertical="top", horizontal="left")
+        tag_fills = {
+            "delete": PatternFill("solid", fgColor="FEE2E2"),
+            "insert": PatternFill("solid", fgColor="DCFCE7"),
+            "replace": PatternFill("solid", fgColor="FEF3C7"),
+            "无差异": PatternFill("solid", fgColor="E0F2FE"),
+        }
 
         for c in range(1, ws.max_column + 1):
             cell = ws.cell(1, c)
@@ -158,6 +237,16 @@ def _write_styled_report(out: Path, df: pd.DataFrame, is_word: bool):
                 ws.column_dimensions[get_column_letter(c)].width = 24 if c < 4 else 60
             else:
                 ws.column_dimensions[get_column_letter(c)].width = 18 if c <= 2 else 60
+
+        for r in range(2, ws.max_row + 1):
+            for c in range(1, ws.max_column + 1):
+                cell = ws.cell(r, c)
+                cell.alignment = wrap_top
+            if is_word:
+                t_cell = ws.cell(r, 1)
+                t_val = str(t_cell.value or "").strip()
+                if t_val in tag_fills:
+                    t_cell.fill = tag_fills[t_val]
         wb.save(out)
     finally:
         wb.close()
@@ -213,10 +302,38 @@ def run_diff(a_path, b_path, strict):
         if not a.is_file() or not b.is_file():
             return {"status": "error", "msg": "所选比对文件不存在或无效"}
         if a.suffix.lower() != b.suffix.lower():
-            return {"status": "error", "msg": "两个文件类型必须一致（同为 docx 或 xlsx）"}
+            return {"status": "error", "msg": "两个文件类型必须一致（同为 docx、xlsx 或 pdf）"}
 
         ext = a.suffix.lower()
-        if ext == ".docx":
+        if ext == ".pdf":
+            bridge.update_terminal("[*] 正在进行 PDF 逐页文本深度比对...")
+            bridge.update_progress(15, 100, f"读取 {a.name}")
+            progress(f"读取 {a.name}")
+            a_lines = _read_pdf_lines(a, progress)
+            if bridge.is_cancelled():
+                return {"status": "cancelled", "msg": "比对任务已由用户中止"}
+            bridge.update_progress(45, 100, f"读取 {b.name}")
+            progress(f"读取 {b.name}")
+            b_lines = _read_pdf_lines(b, progress)
+            if bridge.is_cancelled():
+                return {"status": "cancelled", "msg": "比对任务已由用户中止"}
+            if not a_lines and not b_lines:
+                return {"status": "error", "msg": "两份 PDF 均未提取到可比对文本（可能为纯图像扫描件，请先执行「PDF OCR 增强」后再比对）"}
+            bridge.update_progress(75, 100, "比对差异并生成报告")
+            changes = _diff_text(a_lines, b_lines, progress, pdf_mode=True)
+            out = b.parent / f"{b.stem}_PDF对比报告.xlsx"
+            progress("写入对比报告")
+            with tempfile.TemporaryDirectory(prefix=".diff_", dir=str(b.parent)) as tmp_dir:
+                tmp_output = Path(tmp_dir) / out.name
+                _write_styled_report(tmp_output, pd.DataFrame(changes), is_word=True)
+                out = publish_output(tmp_output, out)
+            return {
+                "status": "success",
+                "msg": f"报告已生成: {out.name}（共 {len(changes)} 处差异）",
+                "data": {"output_path": str(out)},
+            }
+
+        elif ext == ".docx":
             if docx is None:
                 return {"status": "error", "msg": "未安装 python-docx 依赖"}
             bridge.update_terminal("[*] 正在进行 Word 段落深度比对...")
@@ -231,7 +348,7 @@ def run_diff(a_path, b_path, strict):
             if bridge.is_cancelled():
                 return {"status": "cancelled", "msg": "比对任务已由用户中止"}
             bridge.update_progress(75, 100, "比对差异并生成报告")
-            changes = _diff_text(a_lines, b_lines, progress)
+            changes = _diff_text(a_lines, b_lines, progress, pdf_mode=False)
             out = b.parent / f"{b.stem}_Word对比报告.xlsx"
             progress("写入对比报告")
             with tempfile.TemporaryDirectory(prefix=".diff_", dir=str(b.parent)) as tmp_dir:
@@ -332,8 +449,10 @@ def run_diff(a_path, b_path, strict):
                 "data": {"output_path": str(out)},
             }
         else:
-            return {"status": "error", "msg": "仅支持 docx 或 xlsx 比对"}
+            return {"status": "error", "msg": "仅支持 docx、xlsx 或 pdf 比对"}
 
+    except InterruptedError as ie:
+        return {"status": "cancelled", "msg": str(ie)}
     except Exception as e:
         return {"status": "error", "msg": str(e)}
     finally:

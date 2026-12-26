@@ -4,6 +4,7 @@ Word 文档大纲拆分引擎 (终极防卡死极速版)
 彻底移除了 O(N) 级别的段落遍历，全系采用 C++ 层面的原生 Find 搜索。
 """
 import bridge
+import com_office
 import re
 import time
 import ctypes
@@ -27,9 +28,15 @@ class WordSplitterEngine:
     def __init__(self) -> None:
         self._stop_event = threading.Event()
 
-    def _apply_speed_hacks(self, word: Any) -> Dict[str, Any]:
-        # Fail closed if macros cannot be disabled before opening a document.
-        word.AutomationSecurity = 3
+    def _apply_speed_hacks(self, word: Any, prog_id: str = "Word.Application") -> Dict[str, Any]:
+        # 对 Microsoft Word 保持 fail-closed 禁用宏；WPS 回退实例若未暴露 AutomationSecurity 则安全降级
+        if prog_id == "Word.Application":
+            word.AutomationSecurity = 3
+        else:
+            try:
+                word.AutomationSecurity = 3
+            except Exception:
+                pass
         saved: Dict[str, Any] = {}
         try:
             word.ScreenUpdating = False
@@ -118,9 +125,9 @@ class WordSplitterEngine:
             word: Any = None
             saved_opts: Dict[str, Any] = {}
             try:
-                word = win32.DispatchEx("Word.Application")
+                word, matched_prog = com_office.dispatch_word_app(win32.DispatchEx)
                 word.Visible = False
-                saved_opts = self._apply_speed_hacks(word)
+                saved_opts = self._apply_speed_hacks(word, prog_id=matched_prog)
                 doc = word.Documents.Open(
                     str(doc_path.resolve()),
                     ConfirmConversions=False,
@@ -170,10 +177,10 @@ class WordSplitterEngine:
         source_doc: Any = None
         saved_opts: Dict[str, Any] = {}
         try:
-            res_container['msg'] = "[*] 拉起底层 Word 进程并加载文件..."
-            word = win32.DispatchEx("Word.Application")
+            res_container['msg'] = "[*] 拉起底层 Word / WPS 进程并加载文件..."
+            word, matched_prog = com_office.dispatch_word_app(win32.DispatchEx)
             word.Visible = False
-            saved_opts = self._apply_speed_hacks(word)
+            saved_opts = self._apply_speed_hacks(word, prog_id=matched_prog)
 
             source_doc = word.Documents.Open(
                 str(doc_path.resolve()),
@@ -410,6 +417,8 @@ def run_word_split(doc_path: str, out_dir: str, target_level_str: str, recommend
     else:
         match = re.search(r'\d+', str(target_level_str))
         target = int(match.group()) if match else 1
+    if not (1 <= target <= 9):
+        return {"status": "error", "msg": "拆分大纲级别必须在 1 ~ 9 之间"}
 
     try:
         res_container: Dict[str, Any] = {'status': 'pending', 'msg': '', 'error': ''}

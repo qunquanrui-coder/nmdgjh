@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import bridge
+import com_office
 import time
 import threading
 import gc
@@ -115,13 +116,40 @@ def _safe_unlink(path: Path) -> None:
         pass
 
 
-def _export_word_document(doc: Any, tmp_out: Path, bookmark_mode: str, pdf_a: bool, progress_callback=None) -> None:
+def _export_word_document(
+    doc: Any,
+    tmp_out: Path,
+    bookmark_mode: str,
+    pdf_a: bool,
+    progress_callback=None,
+    include_markup: bool = False,
+) -> None:
+    # 标书防错版预警：检查是否存在未接受修订或残留批注
+    try:
+        rev_cnt = int(getattr(getattr(doc, "Revisions", None), "Count", 0) or 0)
+        cm_cnt = int(getattr(getattr(doc, "Comments", None), "Count", 0) or 0)
+        if rev_cnt > 0 or cm_cnt > 0:
+            if include_markup:
+                bridge.update_terminal(f"  ├─ ℹ️ 检测到修订 {rev_cnt} 处、批注 {cm_cnt} 条，将按「内审带批注模式」导出")
+            else:
+                bridge.update_terminal(
+                    f"  ├─ ⚠️ 风险提示：文档含未接受修订 {rev_cnt} 处、批注 {cm_cnt} 条（已按纯净正文隐藏导出；定稿前建议先运行「标书防废标脱敏」）"
+                )
+    except Exception:
+        pass
+
     if progress_callback:
-        progress_callback("更新目录")
+        progress_callback("更新目录与图表目录")
     try:
         if doc.TablesOfContents.Count > 0:
             for toc in doc.TablesOfContents:
                 toc.Update()
+    except Exception:
+        pass
+    try:
+        if doc.TablesOfFigures.Count > 0:
+            for tof in doc.TablesOfFigures:
+                tof.Update()
     except Exception:
         pass
 
@@ -137,7 +165,7 @@ def _export_word_document(doc: Any, tmp_out: Path, bookmark_mode: str, pdf_a: bo
     doc.ExportAsFixedFormat(
         str(tmp_out),
         17,  # wdFormatPDF
-        Item=0,
+        Item=7 if include_markup else 0,  # 7=wdExportDocumentWithMarkup, 0=wdExportDocumentContent
         CreateBookmarks={"标题": 1, "Word书签": 2}.get(bookmark_mode, 0),
         DocStructureTags=True,
         UseISO19005_1=pdf_a,
@@ -152,6 +180,8 @@ def run_word2pdf(
     include_xls: bool,
     bookmark_mode: str,
     pdf_a: bool,
+    include_markup: bool = False,
+    excel_fit_width: bool = False,
 ) -> Dict[str, Any]:
     """
     批量将 Word/Excel 文件转换为 PDF。
@@ -171,10 +201,13 @@ def run_word2pdf(
     def _ensure_word():
         nonlocal word, saved_word_opts
         if word is None:
-            word = win32com.client.DispatchEx("Word.Application")
+            word, _ = com_office.dispatch_word_app(win32com.client.DispatchEx)
             word.Visible = 0
             word.DisplayAlerts = 0
-            word.AutomationSecurity = 3
+            try:
+                word.AutomationSecurity = 3
+            except Exception:
+                pass
             saved_word_opts = {}
             for attr, target_val in (("UsePrinterMetrics", True), ("Pagination", True)):
                 try:
@@ -187,10 +220,13 @@ def run_word2pdf(
     def _ensure_excel():
         nonlocal excel
         if excel is None:
-            excel = win32com.client.DispatchEx("Excel.Application")
+            excel, _ = com_office.dispatch_excel_app(win32com.client.DispatchEx)
             excel.Visible = 0
             excel.DisplayAlerts = 0
-            excel.AutomationSecurity = 3
+            try:
+                excel.AutomationSecurity = 3
+            except Exception:
+                pass
         return excel
 
     try:
@@ -211,15 +247,6 @@ def run_word2pdf(
                 "msg": "未找到可转换的 Word / Excel 文件",
                 "data": None,
             }
-
-        has_word = any(p.suffix.lower() in (".doc", ".docx") for p in files)
-        has_excel = any(p.suffix.lower() in (".xls", ".xlsx") for p in files)
-
-        if has_word:
-            _ensure_word()
-
-        if has_excel:
-            _ensure_excel()
 
         success_count = 0
         failed_items: List[str] = []
@@ -260,6 +287,7 @@ def run_word2pdf(
                         bookmark_mode,
                         pdf_a,
                         lambda stage: heartbeat_state.update({"stage": stage}),
+                        include_markup=bool(include_markup),
                     )
                     _safe_close_doc(doc)
                     doc = None
@@ -273,6 +301,21 @@ def run_word2pdf(
                         ReadOnly=True,
                         Password="",
                     )
+                    if excel_fit_width:
+                        heartbeat_state["stage"] = "设置宽表自适应 1 页宽"
+                        try:
+                            for ws in wb.Worksheets:
+                                try:
+                                    # xlSheetHidden == 0, xlSheetVeryHidden == 2；仅跳过隐藏工作表，保留可见工作表（-1 或 True）
+                                    if getattr(ws, "Visible", -1) in (0, 2, False):
+                                        continue
+                                    ws.PageSetup.Zoom = False
+                                    ws.PageSetup.FitToPagesWide = 1
+                                    ws.PageSetup.FitToPagesTall = False
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
                     heartbeat_state["stage"] = "导出 Excel PDF"
                     wb.ExportAsFixedFormat(
                         0,  # xlTypePDF
@@ -301,7 +344,7 @@ def run_word2pdf(
                 failed_items.append(src.name)
                 # RPC 断开/服务器崩溃时重置失效代理，避免拖垮同批后续文件
                 hresult = e.args[0] if getattr(e, "args", None) else None
-                if hresult in (-2147023174, -2147417851, -2147023170):
+                if hresult in (-2147023174, -2147417851, -2147023170, -2147417848, -2147023169):
                     if src.suffix.lower() in (".doc", ".docx"):
                         _safe_quit_word(word)
                         word = None
@@ -364,4 +407,6 @@ def run_word2pdf(
                     pass
         _safe_quit_word(word)
         _safe_quit_excel(excel)
+        doc = wb = word = excel = None
+        gc.collect()
         ComManager.uninit()

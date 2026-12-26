@@ -56,6 +56,23 @@ def _parse_hex_color(color_str: str) -> Tuple[int, int, int]:
     return (100, 116, 139)
 
 
+_VALID_STAMP_POSITIONS = {"center", "top_right", "bottom_right", "top_left", "bottom_left"}
+
+
+def _compute_single_stamp_dest(canvas_w: int, canvas_h: int, rw: int, rh: int, position: str) -> Tuple[int, int]:
+    pad_x = max(24, int(canvas_w * 0.045))
+    pad_y = max(24, int(canvas_h * 0.045))
+    if position == "top_right":
+        return max(0, canvas_w - rw - pad_x), pad_y
+    if position == "bottom_right":
+        return max(0, canvas_w - rw - pad_x), max(0, canvas_h - rh - pad_y)
+    if position == "top_left":
+        return pad_x, pad_y
+    if position == "bottom_left":
+        return pad_x, max(0, canvas_h - rh - pad_y)
+    return (canvas_w - rw) // 2, (canvas_h - rh) // 2
+
+
 def _build_text_watermark_png(
     text: str,
     font_size: int,
@@ -65,6 +82,7 @@ def _build_text_watermark_png(
     page_w: float,
     page_h: float,
     tiled: bool,
+    stamp_position: str = "center",
 ) -> bytes:
     """
     通过 Pillow 渲染抗锯齿半透明文字水印 PNG（支持任意角度与中英文），
@@ -101,8 +119,7 @@ def _build_text_watermark_png(
                 layer.alpha_composite(rotated, dest=(x, y))
             row_idx += 1
     else:
-        cx = (canvas_w - rw) // 2
-        cy = (canvas_h - rh) // 2
+        cx, cy = _compute_single_stamp_dest(canvas_w, canvas_h, rw, rh, stamp_position)
         layer.alpha_composite(rotated, dest=(cx, cy))
 
     buf = io.BytesIO()
@@ -117,6 +134,7 @@ def _build_image_watermark_png(
     page_w: float,
     page_h: float,
     tiled: bool,
+    stamp_position: str = "center",
 ) -> bytes:
     """将 PNG/JPG/WebP 印章/Logo 水印按指定透明度与角度铺设为透明叠加层。"""
     canvas_w, canvas_h, _ = _compute_uniform_canvas(page_w, page_h)
@@ -148,7 +166,8 @@ def _build_image_watermark_png(
             for x in range(-rw // 3 + x_off, canvas_w + rw, step_x):
                 layer.alpha_composite(rotated, dest=(x, y))
     else:
-        layer.alpha_composite(rotated, dest=((canvas_w - rw) // 2, (canvas_h - rh) // 2))
+        cx, cy = _compute_single_stamp_dest(canvas_w, canvas_h, rw, rh, stamp_position)
+        layer.alpha_composite(rotated, dest=(cx, cy))
 
     buf = io.BytesIO()
     layer.save(buf, format="PNG", optimize=True)
@@ -169,8 +188,13 @@ def _draw_page_number(
     page_rot = int(getattr(page, "rotation", 0) or 0) % 360
 
     label = (fmt or "第 {n} 页 / 共 {total} 页").replace("{n}", str(page_num)).replace("{total}", str(total_display))
-    est_units = sum(0.55 if ord(ch) < 128 else 1.0 for ch in label)
-    est_w = est_units * font_size
+    try:
+        est_w = float(fitz.get_text_length(label, fontname="china-ss", fontsize=font_size))
+        if not math.isfinite(est_w) or est_w <= 0:
+            raise ValueError("invalid length")
+    except Exception:
+        est_units = sum(0.55 if ord(ch) < 128 else 1.0 for ch in label)
+        est_w = est_units * font_size
 
     margin_x = 34.0
     margin_y = 24.0
@@ -243,16 +267,38 @@ def run_pdf_watermark(
     page_num_fmt: str = "第 {n} 页 / 共 {total} 页",
     start_num: Any = 1,
     skip_first: bool = False,
+    skip_pages: Any = 0,
+    skip_watermark_on_skipped: bool = False,
+    stamp_position: str = "center",
+    page_num_font_size: Any = 10.5,
+    underlay: bool = False,
 ) -> Dict[str, Any]:
-    """为 PDF 添加文字/图片水印及自动页码装订，支持单文件与文件夹批量处理。"""
+    """为 PDF 添加文字/图片水印及自动页码装订，支持跳过前 N 页（封面/目录）、角标印章定位与底层水印。"""
     try:
         chosen_mode = str(mode or "text").strip().lower()
         if chosen_mode not in ("text", "image", "pagenum"):
             return {"status": "error", "msg": f"不支持的水印模式: {mode}"}
 
+        chosen_stamp_pos = str(stamp_position or "center").strip().lower()
+        if chosen_stamp_pos not in _VALID_STAMP_POSITIONS:
+            chosen_stamp_pos = "center"
+
         do_page_num = bool(add_page_num) or chosen_mode == "pagenum"
 
-        op, fs, ang, s_num = 0.18, 30, 35.0, 1
+        try:
+            if isinstance(skip_pages, bool):
+                raise ValueError("布尔值不可作为跳过页数")
+            sp_f = 0.0 if (skip_pages is None or (isinstance(skip_pages, str) and not skip_pages.strip())) else float(skip_pages)
+            if not math.isfinite(sp_f) or not sp_f.is_integer():
+                raise ValueError("跳过页数非整数")
+            skip_n = int(sp_f)
+        except (TypeError, ValueError, OverflowError):
+            return {"status": "error", "msg": "跳过前 N 页必须为有效非负整数"}
+        if not (0 <= skip_n <= 500):
+            return {"status": "error", "msg": "跳过前 N 页必须在 0 ~ 500 之间"}
+        effective_skip = max(skip_n, 1 if skip_first else 0)
+
+        op, fs, ang, s_num, pn_fs = 0.18, 30, 35.0, 1, 10.5
         if chosen_mode != "pagenum":
             try:
                 if isinstance(opacity, bool) or isinstance(angle, bool) or (chosen_mode == "text" and isinstance(font_size, bool)):
@@ -275,16 +321,21 @@ def run_pdf_watermark(
 
         if do_page_num:
             try:
-                if isinstance(start_num, bool):
-                    raise ValueError("布尔值不可作为起始页码")
+                if isinstance(start_num, bool) or isinstance(page_num_font_size, bool):
+                    raise ValueError("布尔值不可作为页码参数")
                 s_num_f = float(start_num)
                 if not math.isfinite(s_num_f) or not s_num_f.is_integer():
                     raise ValueError("起始页码非整数")
                 s_num = int(s_num_f)
+                pn_fs = float(page_num_font_size if page_num_font_size not in (None, "") else 10.5)
+                if not math.isfinite(pn_fs):
+                    raise ValueError("页码字号非有限数")
             except (TypeError, ValueError, OverflowError):
-                return {"status": "error", "msg": "起始页码必须为有效整数"}
+                return {"status": "error", "msg": "起始页码或页码字号格式无效"}
             if s_num < 1:
                 return {"status": "error", "msg": "起始页码必须大于等于 1"}
+            if not (6.0 <= pn_fs <= 36.0):
+                return {"status": "error", "msg": "页码字号必须在 6 ~ 36 磅之间"}
 
         wm_text = str(text or "").strip()
         wm_img: Optional[Path] = None
@@ -336,7 +387,16 @@ def run_pdf_watermark(
 
                     # 按页面尺寸缓存水印 PNG，同一文档常见 A4 页面只生成一次
                     wm_cache: Dict[Tuple[int, int], bytes] = {}
-                    numbered_total = max(1, total_pages - (1 if (skip_first and total_pages > 1) else 0))
+                    actual_skip = min(effective_skip, total_pages)
+                    if effective_skip >= total_pages:
+                        bridge.update_terminal(
+                            f"  ├─ ⚠️ 跳过前 {effective_skip} 页已覆盖全部 {total_pages} 页"
+                        )
+                    numbered_total = max(1, total_pages - actual_skip)
+                    wm_overlay = not bool(underlay)
+                    watermarked_pages = 0
+                    numbered_pages = 0
+                    underlay_scan_warned = False
 
                     for p_idx in range(total_pages):
                         if bridge.is_cancelled():
@@ -346,6 +406,10 @@ def run_pdf_watermark(
                                 "data": {"output_path": str(output_dir)},
                             }
                         page = doc[p_idx]
+                        is_skipped_page = p_idx < actual_skip
+                        if is_skipped_page and skip_watermark_on_skipped:
+                            continue
+
                         try:
                             page.wrap_contents()
                         except Exception:
@@ -358,34 +422,70 @@ def run_pdf_watermark(
                         draw_rect = (pdf_cb * page.transformation_matrix).normalize()
                         size_key = (int(round(rect.width)), int(round(rect.height)))
 
-                        if chosen_mode == "text" and wm_text:
-                            png_bytes = wm_cache.get(size_key)
-                            if png_bytes is None:
-                                png_bytes = _build_text_watermark_png(
-                                    wm_text, fs, op, ang, color_hex, rect.width, rect.height, bool(tiled)
+                        if not (is_skipped_page and skip_watermark_on_skipped):
+                            applied_wm = False
+                            if chosen_mode == "text" and wm_text:
+                                png_bytes = wm_cache.get(size_key)
+                                if png_bytes is None:
+                                    if chosen_stamp_pos == "center":
+                                        png_bytes = _build_text_watermark_png(
+                                            wm_text, fs, op, ang, color_hex, rect.width, rect.height, bool(tiled)
+                                        )
+                                    else:
+                                        png_bytes = _build_text_watermark_png(
+                                            wm_text, fs, op, ang, color_hex, rect.width, rect.height, bool(tiled), stamp_position=chosen_stamp_pos
+                                        )
+                                    wm_cache[size_key] = png_bytes
+                                page.insert_image(
+                                    draw_rect, stream=png_bytes, overlay=wm_overlay, keep_proportion=False, rotate=page_rot
                                 )
-                                wm_cache[size_key] = png_bytes
-                            page.insert_image(
-                                draw_rect, stream=png_bytes, overlay=True, keep_proportion=False, rotate=page_rot
-                            )
-                        elif chosen_mode == "image" and wm_img is not None:
-                            png_bytes = wm_cache.get(size_key)
-                            if png_bytes is None:
-                                png_bytes = _build_image_watermark_png(
-                                    wm_img, op, ang, rect.width, rect.height, bool(tiled)
+                                applied_wm = True
+                            elif chosen_mode == "image" and wm_img is not None:
+                                png_bytes = wm_cache.get(size_key)
+                                if png_bytes is None:
+                                    if chosen_stamp_pos == "center":
+                                        png_bytes = _build_image_watermark_png(
+                                            wm_img, op, ang, rect.width, rect.height, bool(tiled)
+                                        )
+                                    else:
+                                        png_bytes = _build_image_watermark_png(
+                                            wm_img, op, ang, rect.width, rect.height, bool(tiled), stamp_position=chosen_stamp_pos
+                                        )
+                                    wm_cache[size_key] = png_bytes
+                                page.insert_image(
+                                    draw_rect, stream=png_bytes, overlay=wm_overlay, keep_proportion=False, rotate=page_rot
                                 )
-                                wm_cache[size_key] = png_bytes
-                            page.insert_image(
-                                draw_rect, stream=png_bytes, overlay=True, keep_proportion=False, rotate=page_rot
-                            )
+                                applied_wm = True
+
+                            if applied_wm:
+                                watermarked_pages += 1
+                                if underlay and not underlay_scan_warned:
+                                    try:
+                                        page_area = max(float(rect.width) * float(rect.height), 1.0)
+                                        for img_info in page.get_images(full=True):
+                                            img_rects = page.get_image_rects(img_info[0])
+                                            if any((abs(r.width * r.height) / page_area) >= 0.85 for r in img_rects):
+                                                underlay_scan_warned = True
+                                                bridge.update_terminal(
+                                                    "  ├─ ⚠️ 检测到扫描件/全页大图：已开启「置于内容底层」，底层水印可能被页面不透明图像遮挡，建议取消底层模式"
+                                                )
+                                                break
+                                    except Exception:
+                                        pass
 
                         if do_page_num:
-                            if skip_first and p_idx == 0:
+                            if is_skipped_page:
                                 continue
-                            logical_idx = p_idx - (1 if skip_first else 0)
+                            logical_idx = p_idx - actual_skip
                             display_no = s_num + logical_idx
                             display_total = s_num + numbered_total - 1
-                            _draw_page_number(page, display_no, display_total, page_num_fmt, page_num_pos)
+                            _draw_page_number(page, display_no, display_total, page_num_fmt, page_num_pos, font_size=pn_fs)
+                            numbered_pages += 1
+
+                    if watermarked_pages == 0 and numbered_pages == 0:
+                        raise ValueError(
+                            f"跳过前 {effective_skip} 页已覆盖全部 {total_pages} 页，未产生任何水印或页码变更"
+                        )
 
                     with tempfile.TemporaryDirectory(prefix=".pdfwm_", dir=str(desired_out.parent), ignore_cleanup_errors=True) as tmp_dir:
                         tmp_out = Path(tmp_dir) / desired_out.name

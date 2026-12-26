@@ -23,6 +23,7 @@ SUPPORTED_PIPELINE_STEPS = {
     "watermark": "PDF 水印 / 页码",
     "ocr": "PDF OCR 增强",
     "compress": "文档极限瘦身",
+    "sanitize": "标书脱敏清理",
 }
 
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
@@ -39,6 +40,7 @@ _STEP_SUPPORTED_EXTS = {
     "watermark": {".pdf"},
     "ocr": {".pdf"},
     "compress": {".pdf", ".docx", ".doc"},
+    "sanitize": {".docx", ".pdf"},
 }
 
 
@@ -50,6 +52,7 @@ def _collect_pipeline_inputs(
     target_paths: Union[str, Sequence[str]],
     exclude_merge_stem: str = "",
     exclude_formatted: bool = False,
+    exclude_sanitized: bool = False,
 ) -> Tuple[List[Path], Path]:
     raw_items: List[str] = []
     if isinstance(target_paths, str):
@@ -74,6 +77,7 @@ def _collect_pipeline_inputs(
     allowed = {".pdf", ".doc", ".docx", ".xls", ".xlsx"} | _IMAGE_EXTS
     blankbak_pat = re.compile(r"\.blankbak(?:_\d+)?(?: \(\d+\))?$", re.IGNORECASE)
     formatted_pat = re.compile(r"_已排版(?: \(\d+\))?$", re.IGNORECASE)
+    sanitized_pat = re.compile(r"_已脱敏(?: \(\d+\))?$", re.IGNORECASE)
 
     for raw in raw_items:
         p = Path(raw).resolve()
@@ -98,6 +102,7 @@ def _collect_pipeline_inputs(
                     and "_流水线产出" not in f.stem
                     and not blankbak_pat.search(f.stem)
                     and not (exclude_formatted and formatted_pat.search(f.stem))
+                    and not (exclude_sanitized and sanitized_pat.search(f.stem))
                     and not (merge_excl_pat and merge_excl_pat.fullmatch(f.name))
                 ):
                     key = str(f.resolve()).lower()
@@ -699,10 +704,11 @@ def _restore_pdf_structure(pdf_path: Path, snapshot: Optional[Dict[str, Any]]) -
 
 def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) -> str:
     """在执行重型步骤前预检明显断链或倒置的步骤组合（如 pdf2img 后漏选 img2pdf、word2pdf 后再接 wordformat）。"""
-    pdf_downstream = {"unlock", "pdfclean", "rmblank", "pdfmerge", "watermark", "ocr", "compress"}
+    pdf_downstream = {"unlock", "pdfclean", "rmblank", "pdfmerge", "watermark", "ocr", "compress", "sanitize"}
     has_pdf_input = any(p.suffix.lower() == ".pdf" for p in inputs)
     has_office_input = any(p.suffix.lower() in {".doc", ".docx", ".xls", ".xlsx"} for p in inputs)
     has_word_in_flow = any(p.suffix.lower() in {".doc", ".docx"} for p in inputs)
+    has_legacy_doc_in_flow = any(p.suffix.lower() == ".doc" for p in inputs)
 
     has_pdf_in_flow = has_pdf_input
     has_img_dir_in_flow = False
@@ -713,9 +719,11 @@ def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) ->
                 return "步骤顺序冲突：「Word 排版规整」位于「Office 转 PDF」之后，Word 文档已转为 PDF，请将其置于「Office 转 PDF」之前"
             if has_img_dir_in_flow and not has_word_in_flow:
                 return "步骤顺序冲突：「Word 排版规整」无法处理「PDF 转图片」生成的图片目录，请将其置于「PDF 转图片」之前或取消勾选"
+            has_legacy_doc_in_flow = False
         elif step_id == "word2pdf":
             seen_word2pdf = True
             has_word_in_flow = False
+            has_legacy_doc_in_flow = False
             if has_office_input:
                 has_pdf_in_flow = True
         elif step_id == "pdf2img":
@@ -725,6 +733,11 @@ def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) ->
         elif step_id == "img2pdf":
             has_img_dir_in_flow = False
             has_pdf_in_flow = True
+        elif step_id == "sanitize" and has_legacy_doc_in_flow and not has_img_dir_in_flow:
+            return (
+                "步骤组合冲突：「标书脱敏清理」仅支持 .docx 与 .pdf，不支持旧版 .doc。"
+                "请先在其前添加「Word 排版规整」或「Office 转 PDF」转换旧版 .doc"
+            )
         elif step_id in pdf_downstream and has_img_dir_in_flow:
             step_label = SUPPORTED_PIPELINE_STEPS.get(step_id, step_id)
             if "img2pdf" in step_list[idx + 1:]:
@@ -737,6 +750,101 @@ def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) ->
                 f"但未勾选「图片合成 PDF」将图片重新合回 PDF"
             )
     return ""
+
+
+def _validate_pipeline_options(step_list: Sequence[str], opts: Dict[str, Any]) -> None:
+    """在执行耗时的上游步骤前统一校验下游步骤关键参数，避免跑完半程才因参数无效中止。"""
+    if "watermark" in step_list:
+        wm_mode = str(_opt_or_default(opts, "wm_mode", "pagenum")).strip().lower()
+        if wm_mode not in ("text", "image", "pagenum"):
+            raise ValueError(f"流水线水印模式无效: {wm_mode}")
+        raw_wm_text = opts.get("wm_text")
+        wm_text = ("内部资料" if raw_wm_text is None else str(raw_wm_text)).strip()
+        add_pn = _opt_bool(opts, "wm_add_page_num", True)
+        do_pn = add_pn or wm_mode == "pagenum"
+
+        raw_skip = _opt_or_default(opts, "wm_skip_pages", 0)
+        if isinstance(raw_skip, bool):
+            raise ValueError("流水线水印跳过前 N 页必须为有效非负整数")
+        try:
+            sp_f = float(raw_skip)
+            if not math.isfinite(sp_f) or not sp_f.is_integer() or not (0 <= int(sp_f) <= 500):
+                raise ValueError("out of range")
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("流水线水印跳过前 N 页必须为 0 ~ 500 之间的整数")
+
+        if wm_mode == "text" and not wm_text and not add_pn:
+            raise ValueError("流水线文字水印内容不能为空（或开启「同时添加页码」）")
+        if wm_mode == "image":
+            raw_img = str(opts.get("wm_image_path") or "").strip()
+            if not raw_img:
+                raise ValueError("流水线图片水印未选择水印图片文件")
+            if not Path(raw_img).resolve().is_file():
+                raise ValueError(f"流水线水印图片文件不存在: {raw_img}")
+
+        if wm_mode != "pagenum":
+            for lbl, key, lo, hi, default in (
+                ("水印透明度", "wm_opacity", 0.03, 1.0, 0.16),
+                ("水印角度", "wm_angle", -180.0, 180.0, 35.0),
+            ):
+                val = _opt_or_default(opts, key, default)
+                if isinstance(val, bool):
+                    raise ValueError(f"流水线{lbl}格式无效")
+                try:
+                    fv = float(val)
+                except (TypeError, ValueError, OverflowError):
+                    raise ValueError(f"流水线{lbl}格式无效")
+                if not (math.isfinite(fv) and lo <= fv <= hi):
+                    raise ValueError(f"流水线{lbl}必须在 {lo} ~ {hi} 之间")
+            if wm_mode == "text":
+                fs_raw = _opt_or_default(opts, "wm_font_size", 30)
+                if isinstance(fs_raw, bool):
+                    raise ValueError("流水线水印字号格式无效")
+                try:
+                    fs_f = float(fs_raw)
+                except (TypeError, ValueError, OverflowError):
+                    raise ValueError("流水线水印字号格式无效")
+                if not (math.isfinite(fs_f) and 8 <= int(fs_f) <= 140):
+                    raise ValueError("流水线水印字号必须在 8 ~ 140 之间")
+
+        if do_pn:
+            sn_raw = _opt_or_default(opts, "wm_start_num", 1)
+            pn_fs_raw = _opt_or_default(opts, "wm_pn_font_size", 10.5)
+            if isinstance(sn_raw, bool) or isinstance(pn_fs_raw, bool):
+                raise ValueError("流水线页码起始值或字号格式无效")
+            try:
+                sn_f = float(sn_raw)
+                pn_f = float(pn_fs_raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("流水线页码起始值或字号格式无效")
+            if not (math.isfinite(sn_f) and sn_f.is_integer() and int(sn_f) >= 1):
+                raise ValueError("流水线起始页码必须为大于等于 1 的整数")
+            if not (math.isfinite(pn_f) and 6.0 <= pn_f <= 36.0):
+                raise ValueError("流水线页码字号必须在 6 ~ 36 磅之间")
+
+    if "compress" in step_list:
+        comp_unit = str(_opt_or_default(opts, "comp_unit", "MB")).strip().upper()
+        if comp_unit not in ("KB", "MB"):
+            raise ValueError("流水线压缩目标单位仅支持 KB 或 MB")
+        comp_size = _opt_or_default(opts, "comp_size", 20)
+        if isinstance(comp_size, bool):
+            raise ValueError("流水线压缩目标体积格式无效")
+        try:
+            cs_f = float(comp_size)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("流水线压缩目标体积格式无效")
+        if not (math.isfinite(cs_f) and cs_f > 0):
+            raise ValueError("流水线压缩目标体积必须大于 0")
+
+    if "sanitize" in step_list:
+        any_san = (
+            _opt_bool(opts, "san_clear_meta", True)
+            or _opt_bool(opts, "san_accept_rev", True)
+            or _opt_bool(opts, "san_rm_comments", True)
+            or _opt_bool(opts, "san_rm_pdf_annots", True)
+        )
+        if not any_san:
+            raise ValueError("流水线「标书脱敏清理」至少需开启 1 项清理选项")
 
 
 def _resolve_word_format_config(opts: Dict[str, Any]) -> Dict[str, Any]:
@@ -759,8 +867,15 @@ def _resolve_word_format_config(opts: Dict[str, Any]) -> Dict[str, Any]:
 
     norm = core_word_format._normalize_config(wf_cfg)
     any_h = any(h["enabled"] for h in norm["headings"].values())
-    if not any_h and not norm["body"]["enabled"] and not norm["tables"]["enabled"]:
-        raise ValueError("Word 排版配置未启用任何标题级别或正文/表格规整，请在「Word 排版规整」面板开启至少一项或改选内置预设")
+    if (
+        not any_h
+        and not norm["body"]["enabled"]
+        and not norm["tables"]["enabled"]
+        and not norm["images"]["enabled"]
+        and not norm["header_footer"]["enabled"]
+        and not norm["update_fields"]
+    ):
+        raise ValueError("Word 排版配置未启用任何排版规整项，请在「Word 排版规整」面板开启至少一项或改选内置预设")
     return wf_cfg
 
 
@@ -796,9 +911,6 @@ def _run_step_on_file(step_id: str, file_path: Path, opts: Dict[str, Any]) -> Tu
         if not isinstance(wf_cfg, dict):
             wf_cfg = _resolve_word_format_config(opts)
         res = core_word_format.run_word_format(str(file_path), wf_cfg)
-    elif step_id == "word2pdf":
-        import core_word2pdf
-        res = core_word2pdf.run_word2pdf(str(file_path), False, True, True, "标题", False)
     elif step_id == "pdf2img":
         import core_pdf2img
         res = core_pdf2img.run_pdf2img(
@@ -811,13 +923,15 @@ def _run_step_on_file(step_id: str, file_path: Path, opts: Dict[str, Any]) -> Tu
         res = core_pdf_cleaner.run_pdf_cleaner(str(file_path))
     elif step_id == "rmblank":
         import core_blank_page
-        res = core_blank_page.run_rm_blank(str(file_path))
+        res = core_blank_page.run_rm_blank(str(file_path), detect_scanned_blank=_opt_bool(opts, "rmblank_scanned", False))
     elif step_id == "watermark":
         import core_pdf_watermark
+        raw_wm_text = opts.get("wm_text")
+        wm_text = "内部资料" if raw_wm_text is None else str(raw_wm_text)
         res = core_pdf_watermark.run_pdf_watermark(
             str(file_path),
             mode=str(_opt_or_default(opts, "wm_mode", "pagenum")),
-            text=str(_opt_or_default(opts, "wm_text", "内部资料")),
+            text=wm_text,
             image_path=str(opts.get("wm_image_path") or ""),
             opacity=_opt_or_default(opts, "wm_opacity", 0.16),
             font_size=_opt_or_default(opts, "wm_font_size", 30),
@@ -829,6 +943,11 @@ def _run_step_on_file(step_id: str, file_path: Path, opts: Dict[str, Any]) -> Tu
             page_num_fmt=str(_opt_or_default(opts, "wm_page_num_fmt", "第 {n} 页 / 共 {total} 页")),
             start_num=_opt_or_default(opts, "wm_start_num", 1),
             skip_first=_opt_bool(opts, "wm_skip_first", False),
+            skip_pages=_opt_or_default(opts, "wm_skip_pages", 0),
+            skip_watermark_on_skipped=_opt_bool(opts, "wm_skip_wm_on_skipped", False),
+            stamp_position=str(_opt_or_default(opts, "wm_stamp_pos", "center")),
+            page_num_font_size=_opt_or_default(opts, "wm_pn_font_size", 10.5),
+            underlay=_opt_bool(opts, "wm_underlay", False),
         )
     elif step_id == "ocr":
         import core_ocr
@@ -850,6 +969,15 @@ def _run_step_on_file(step_id: str, file_path: Path, opts: Dict[str, Any]) -> Tu
             str(_opt_or_default(opts, "comp_unit", "MB")),
             _opt_bool(opts, "comp_smart", True),
         )
+    elif step_id == "sanitize":
+        import core_tender_check
+        san_cfg = {
+            "clear_metadata": _opt_bool(opts, "san_clear_meta", True),
+            "accept_revisions": _opt_bool(opts, "san_accept_rev", True),
+            "remove_comments": _opt_bool(opts, "san_rm_comments", True),
+            "remove_pdf_annotations": _opt_bool(opts, "san_rm_pdf_annots", True),
+        }
+        res = core_tender_check.run_tender_sanitize(str(file_path), san_cfg)
     else:
         raise ValueError(f"不支持的流水线步骤: {step_id}")
 
@@ -921,6 +1049,7 @@ def run_pipeline(
             target_paths,
             exclude_merge_stem=exclude_merge_stem,
             exclude_formatted=("wordformat" in step_list),
+            exclude_sanitized=("sanitize" in step_list),
         )
         if not inputs:
             return {"status": "error", "msg": "未找到可处理的 PDF / Office / 图片文件"}
@@ -935,6 +1064,10 @@ def run_pipeline(
                 run_opts["_resolved_word_format_config"] = _resolve_word_format_config(run_opts)
             except ValueError as ve:
                 return {"status": "error", "msg": str(ve)}
+        try:
+            _validate_pipeline_options(step_list, run_opts)
+        except ValueError as ve:
+            return {"status": "error", "msg": str(ve)}
 
         flow_desc = " → ".join(SUPPORTED_PIPELINE_STEPS[s] for s in step_list)
         bridge.update_terminal(f"▶ 启动自动化流水线 ({len(inputs)} 个文件): {flow_desc}")
@@ -1088,6 +1221,83 @@ def run_pipeline(
                                 )
                             current_files = [(out_parent / safe_merge_name, merged_file, True, None)] + non_pdf_items
                             total_executed_steps += 1
+                        elif step_id == "word2pdf":
+                            import core_word2pdf
+                            office_exts = _STEP_SUPPORTED_EXTS["word2pdf"]
+                            office_indices = [
+                                i for i, (_, wk, _, _) in enumerate(current_files)
+                                if wk.is_file() and wk.suffix.lower() in office_exts
+                            ]
+                            if not office_indices:
+                                bridge.update_terminal("  ├─ 当前队列无 Office 文档，跳过 Office 转 PDF")
+                            else:
+                                # 若后续启用了「标书脱敏清理」，先对 .docx 预清理修订与批注，防止 Word 转 PDF 时带入审阅痕迹
+                                pre_san = "sanitize" in step_list[step_idx:]
+                                batch_dir = stage_dir / f"w2p_batch_{step_idx}"
+                                batch_dir.mkdir(parents=True, exist_ok=True)
+                                staged_map: Dict[int, Path] = {}
+                                if pre_san:
+                                    import core_tender_check
+                                    pre_cfg = {
+                                        "clear_metadata": _opt_bool(run_opts, "san_clear_meta", True),
+                                        "accept_revisions": _opt_bool(run_opts, "san_accept_rev", True),
+                                        "remove_comments": _opt_bool(run_opts, "san_rm_comments", True),
+                                        "remove_pdf_annotations": False,
+                                    }
+                                for bi, ci in enumerate(office_indices):
+                                    orig, wk, _, _ = current_files[ci]
+                                    staged_src = batch_dir / f"w2p_{bi:04d}{wk.suffix.lower()}"
+                                    if pre_san and wk.suffix.lower() == ".docx" and any(pre_cfg.values()):
+                                        try:
+                                            core_tender_check._sanitize_single_docx(wk, staged_src, pre_cfg)
+                                        except Exception as san_exc:
+                                            raise RuntimeError(f"{orig.name}: 脱敏预清理失败: {san_exc}") from san_exc
+                                    else:
+                                        if pre_san and wk.suffix.lower() == ".doc" and _opt_bool(run_opts, "w2p_include_markup", False):
+                                            bridge.update_terminal(
+                                                f"  ├─ ⚠️ {orig.name} 为旧版 .doc，无法在转 PDF 前纯本地预清理审阅痕迹，请确认是否关闭「保留修订标记」"
+                                            )
+                                        shutil.copy2(wk, staged_src)
+                                    staged_map[ci] = staged_src
+
+                                # 批处理复用同一个 Word/Excel COM 实例（多文件提速 60%~75%）
+                                w2p_target = str(next(iter(staged_map.values()))) if len(staged_map) == 1 else str(batch_dir)
+                                res = core_word2pdf.run_word2pdf(
+                                    w2p_target,
+                                    False,
+                                    True,
+                                    True,
+                                    "标题",
+                                    False,
+                                    include_markup=_opt_bool(run_opts, "w2p_include_markup", False),
+                                    excel_fit_width=_opt_bool(run_opts, "w2p_excel_fit_width", True),
+                                )
+                                if res.get("status") == "cancelled":
+                                    return {"status": "cancelled", "msg": "流水线已由用户中止"}
+                                if res.get("status") not in ("success", "partial"):
+                                    err_msg = str(res.get("msg") or "Office 转 PDF 失败")
+                                    for ci, staged_src in staged_map.items():
+                                        orig_name = current_files[ci][0].name
+                                        err_msg = err_msg.replace(str(staged_src), orig_name).replace(staged_src.name, orig_name)
+                                    raise RuntimeError(err_msg)
+
+                                next_files = list(current_files)
+                                missing_origs: List[str] = []
+                                for ci, staged_src in staged_map.items():
+                                    orig, _, ex, pdf_meta = current_files[ci]
+                                    out_pdf = staged_src.with_suffix(".pdf")
+                                    if not out_pdf.is_file():
+                                        tmp_matches = sorted(staged_src.parent.glob(f"{staged_src.stem}__tmp__*.pdf"))
+                                        if tmp_matches:
+                                            out_pdf = tmp_matches[0]
+                                    if out_pdf.is_file():
+                                        next_files[ci] = (orig, out_pdf, ex, pdf_meta)
+                                    else:
+                                        missing_origs.append(orig.name)
+                                if missing_origs:
+                                    raise RuntimeError(f"Office 转 PDF 失败：{', '.join(missing_origs)}")
+                                current_files = next_files
+                                total_executed_steps += 1
                         else:
                             next_files = []
                             ran_any = False

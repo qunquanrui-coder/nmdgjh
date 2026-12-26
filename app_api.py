@@ -24,7 +24,7 @@ import bridge
 _logger = logging.getLogger("app_api")
 _ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
@@ -39,6 +39,8 @@ LAZY_MODULE_MAP = {
     "run_word_merge": "core_word_merge",
     "run_word_format": "core_word_format",
     "preview_word_format": "core_word_format",
+    "run_tender_check": "core_tender_check",
+    "run_tender_sanitize": "core_tender_check",
     "run_unlock": "core_unlock",
     "run_compress": "core_compress",
     "run_img2pdf": "core_img2pdf",
@@ -73,8 +75,12 @@ _FILE_FILTERS = {
         "tk": [("Office 文档", "*.docx *.doc *.xlsx *.xls"), ("Word 文档", "*.docx *.doc"), ("Excel 工作簿", "*.xlsx *.xls"), ("所有文件", "*.*")],
     },
     "diff": {
-        "webview": ("Word 与 Excel 文档 (*.docx;*.xlsx)", "所有文件 (*.*)"),
-        "tk": [("Word 与 Excel 文档", "*.docx *.xlsx"), ("所有文件", "*.*")],
+        "webview": ("Word Excel 与 PDF 文档 (*.docx;*.xlsx;*.pdf)", "Word 文档 (*.docx)", "Excel 工作簿 (*.xlsx)", "PDF 文档 (*.pdf)", "所有文件 (*.*)"),
+        "tk": [("Word Excel 与 PDF 文档", "*.docx *.xlsx *.pdf"), ("Word 文档", "*.docx"), ("Excel 工作簿", "*.xlsx"), ("PDF 文档", "*.pdf"), ("所有文件", "*.*")],
+    },
+    "tender": {
+        "webview": ("标书文档 (*.docx;*.pdf;*.doc)", "Word 文档 (*.docx;*.doc)", "PDF 文档 (*.pdf)", "所有文件 (*.*)"),
+        "tk": [("标书文档", "*.docx *.pdf *.doc"), ("Word 文档", "*.docx *.doc"), ("PDF 文档", "*.pdf"), ("所有文件", "*.*")],
     },
     "pdf_or_image": {
         "webview": ("PDF 或图片 (*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp)", "PDF 文档 (*.pdf)", "图片文件 (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp)", "所有文件 (*.*)"),
@@ -591,7 +597,8 @@ def get_system_status():
     if sys.platform == "win32" and importlib.util.find_spec("win32com") is not None:
         try:
             import winreg
-            for prog_id in ("Word.Application", "KWPS.Application", "Excel.Application", "KET.Application"):
+            import com_office
+            for prog_id in (com_office.WORD_PROG_IDS + com_office.EXCEL_PROG_IDS):
                 try:
                     with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog_id):
                         office_ok = True

@@ -1,5 +1,26 @@
 # 更新日志
 
+## v2.6.0
+
+- **新增独立工具「标书防废标体检与脱敏」并接入自动化流水线**：
+  - [core_tender_check.py](core_tender_check.py)：面向招投标与政企交付场景，纯本地离线扫描单个或文件夹内 `.docx` / `.pdf` 文档的 **7 大废标高危项**：敏感词/旧项目串标残留（黑名单关键词，全覆盖正文、表格、页眉页脚、文本框与批注）、必查要素缺失（仅校验正文/表格/页眉页脚等正式可见内容，不被批注误导）、未填占位符（`XXX`、`待补充`、`____`、`202X年` 等，精准排除尺寸/型号误报且单页多类占位符全量检出）、未接受修订/批注/隐藏文字（含脚注/尾注修订与 `w:trPr/w:del` 删行）、作者/公司/修改人/模板/`custom.xml`/`people.xml`/XMP 元数据残留、低清图片 DPI 预警及 PDF 空白页检查；前端内置按风险级别（高危/预警/提示）一键筛选报告面板，并可导出自动换行着色 Excel 体检清单。
+  - **一键防串标纯净脱敏（`run_tender_sanitize` + 流水线 `sanitize` 步骤）**：纯本地 OOXML / PDF 清洗并安全另存为 `*_已脱敏`（原文件零改动）——清空作者/公司/模板/自定义属性/`people.xml`/PDF 元数据与 XMP、接收并移除正文/页眉页脚/脚注/尾注内全部修订（含删除行/删除格/段落尾标记并关闭 `trackRevisions`）、清理全部批注锚点与批注部件、移除 PDF 审阅批注的同时 **严格保留电子公章（`Stamp`）与手写签批（`Ink`）** 以及目录书签与页内链接。
+- **「Word 排版规整」交付级全面升级**：
+  - [core_word_format.py](core_word_format.py)：新增 **标书级表格版式规整**（跨页自动重复表头 `w:tblHeader`、禁止行跨页断行 `w:cantSplit` 并正确清除 `w:val="0"`、严格遵循 `w:tblPrEx` 顺序、按版心/嵌套单元格宽度等比缩放 `tblGrid`/`tcW` 含合并列 `gridSpan` 与清零正缩进）、**插图等比缩放与居中**（严格限定行内图片 `<wp:inline>`，绝不破坏封面悬浮 `<wp:anchor>`、组合图形 `<wpg:wgp>` 与图表/SmartArt）、**动态页眉与 `PAGE`/`NUMPAGES` 域页码统一**（自动清除旧页眉表格/控件、支持跳过首页封面与奇偶页页眉页脚、注入 `w:dirty="true"` 与 `w:updateFields`），以及可选 **本地 Word/WPS COM 原子刷新目录与全部域**（临时副本校验后替换）。
+- **全系 10 项核心工具与自动化流水线深度优化**：
+  - **Microsoft Office → WPS Office 自动回退**（[com_office.py](com_office.py)）：统一封装 COM 调度，未安装 MS Office 时自动无缝回退至 WPS 文字/表格（`KWPS`/`KET`），同时兼容不同 WPS 版本的 `Documents.Open` 参数。
+  - **PDF 精准拆分**（[core_split.py](core_split.py)）：新增 **按每卷体积上限（MB）自动分卷**（适配招投标平台 50MB/100MB/200MB 限额，带二分估算与结果缓存）并全程无损保留切片范围内的目录书签（含祖先层级栈防阶梯塌陷）。
+  - **Office 转 PDF**（[core_word2pdf.py](core_word2pdf.py)）：导出前自动检测并预警文档未接受修订与批注，新增「内审模式保留修订标记（`Item=7`）」「Excel 宽表自动缩放至 1 页宽」开关，更新图表目录（`TablesOfFigures`），前端完整开放递归与书签模式配置并按文件类型延迟初始化 COM。
+  - **PDF 水印与页码**（[core_pdf_watermark.py](core_pdf_watermark.py)）：升级为 **跳过前 N 页（封面/目录）** 与可选跳过页免水印、标书快捷预设、四角印章定位、可选 **底层水印**（扫描件大图遮挡自动提示）、精准 `fitz.get_text_length` 居中/右对齐页码及全页跳过保护。
+  - **Word 批量合并**（[core_word_merge.py](core_word_merge.py)）：新增可选「插入文件名作为一级标题」、分页符/下一页分节符（自动断开新节 `LinkToPrevious` 保护各章横向页面与独立页眉）/无缝拼接三选一，以及合并后可选全故事域与目录刷新。
+  - **文档差异比对**（[core_diff.py](core_diff.py)）：新增 **PDF 文档差异比对**（适合招标初版 vs 补遗澄清对照，剥离页码前缀防止插页引发全文错位）、补齐 Word 有效页眉/页脚比对（严格遵循首页不同与奇偶页开关），并升级 Excel 差异报告着色与自动换行。
+  - **空白页智能清理**（[core_blank_page.py](core_blank_page.py)）：Word 端新增热点路径短路预判提速 10×~20×，PDF 端新增可选 **扫描件空白背面检测**（支持边缘裁边去装订黑边与安全删页上限保护）。
+  - **文档极限瘦身**（[core_compress.py](core_compress.py)）：加密 PDF 提前友好报错、Ghostscript 纯 ASCII 相对工作目录暂存彻底规避中文路径问题、通过 `fitz.Pixmap` 解码安全识别纯不透明 SMask 并严格保护 1-bit/反相遮罩与 `/Mask`、Word 智能压缩引入内存级体积估算与全新 `ZipInfo` 强制 `ZIP_DEFLATED` 重压。
+  - **PDF 合并与整理**（[core_pdf_merge.py](core_pdf_merge.py) & [web/script.js](web/script.js)）：队列支持 **HTML5 真拖拽排序 + 一键自然排序 + 异步总页数/体积预估**，新增 **双面装订偶数页自动补白**（确保每章从正面奇数页起印且不给末尾空文档误补页），并加固跳级书签层级映射。
+  - **自动化流水线**（[core_pipeline.py](core_pipeline.py)）：批量 `Office 转 PDF` 复用单一 Word/Excel COM 实例大幅提速；集成 `sanitize` 步骤（`word2pdf → sanitize` 自动先本地预清 `.docx` 修订与批注再转 PDF 脱敏），支持流水线跳过前 N 页与水印面板联动，补齐前置全参数校验与步骤持久化。
+- **3-Agent 独立交叉验证审计 + 全量回归与 WebView2 实机校验（127 项全部通过）**：
+  - [build_modern.py](build_modern.py) 升级版本号至 `2.6.0` 并补齐 `com_office` 与 `core_tender_check` 打包清单；[tests/test_v260_features.py](tests/test_v260_features.py) 覆盖全部新增能力与 3-Agent 审计回归点，全套 **127 项单元测试全部通过**。
+
 ## v2.5.0
 
 - **新增独立工具「Word 排版规整」（多级标题、正文与表格批量样式规范化）**：

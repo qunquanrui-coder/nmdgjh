@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any
 
 import bridge
+import com_office
 from safe_output import new_output_file
 import pywintypes
 import win32com.client.dynamic
@@ -106,12 +107,13 @@ def page_looks_visually_blank(
     dpi: int = 48,
     gray_threshold: int = 235,
     coverage_limit: float = 0.0002,
+    crop_margin_ratio: float = 0.0,
 ) -> bool:
     """
     视觉判空：
     - 低 DPI 灰度渲染
-    - 统计非接近纯白像素占比
-    - 占比很低，则视为“肉眼空白页”
+    - 可选裁去四周扫描边缘（适用于双面扫描件空白背面检测）
+    - 统计非接近纯白像素占比，占比极低则视为肉眼空白页
     """
     pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csGRAY, alpha=False)
     samples = pix.samples
@@ -120,11 +122,33 @@ def page_looks_visually_blank(
 
     if np is not None:
         arr = np.frombuffer(samples, dtype=np.uint8)
+        if crop_margin_ratio > 0.0 and pix.height > 20 and pix.width > 20:
+            arr2d = arr.reshape((pix.height, pix.width))
+            my = max(1, int(pix.height * crop_margin_ratio))
+            mx = max(1, int(pix.width * crop_margin_ratio))
+            if pix.height > 2 * my and pix.width > 2 * mx:
+                arr = arr2d[my:pix.height - my, mx:pix.width - mx].ravel()
         dark_pixels = int(np.count_nonzero(arr < gray_threshold))
-        coverage = dark_pixels / arr.size
+        coverage = dark_pixels / max(1, arr.size)
     else:
-        dark_pixels = sum(1 for b in samples if b < gray_threshold)
-        coverage = dark_pixels / len(samples)
+        if crop_margin_ratio > 0.0 and pix.height > 20 and pix.width > 20:
+            my = max(1, int(pix.height * crop_margin_ratio))
+            mx = max(1, int(pix.width * crop_margin_ratio))
+            if pix.height > 2 * my and pix.width > 2 * mx:
+                w = pix.width
+                dark_pixels = 0
+                total_px = (pix.height - 2 * my) * (pix.width - 2 * mx)
+                for row_y in range(my, pix.height - my):
+                    row_start = row_y * w
+                    row_slice = samples[row_start + mx : row_start + w - mx]
+                    dark_pixels += sum(1 for b in row_slice if b < gray_threshold)
+                coverage = dark_pixels / max(1, total_px)
+            else:
+                dark_pixels = sum(1 for b in samples if b < gray_threshold)
+                coverage = dark_pixels / max(1, len(samples))
+        else:
+            dark_pixels = sum(1 for b in samples if b < gray_threshold)
+            coverage = dark_pixels / max(1, len(samples))
     return coverage < coverage_limit
 
 
@@ -167,9 +191,26 @@ def pdf_page_has_structural_content(page) -> Tuple[bool, str]:
 
 
 
-def pdf_page_is_blank(page) -> Tuple[bool, str]:
+def pdf_page_is_blank(page, detect_scanned_blank: bool = False) -> Tuple[bool, str]:
     has_content, reason = pdf_page_has_structural_content(page)
     if has_content:
+        if detect_scanned_blank and reason == "图片":
+            try:
+                if page.get_drawings():
+                    return False, "矢量绘图"
+            except Exception:
+                return False, "图片"
+            try:
+                if page_looks_visually_blank(
+                    page,
+                    dpi=48,
+                    gray_threshold=228,
+                    coverage_limit=0.0015,
+                    crop_margin_ratio=0.05,
+                ):
+                    return True, "扫描空白页"
+            except Exception:
+                pass
         return False, reason
 
     try:
@@ -181,15 +222,22 @@ def pdf_page_is_blank(page) -> Tuple[bool, str]:
 
 
 
-def too_many_blank_candidates(blank_pages: List[int], total_pages: int) -> bool:
+def too_many_blank_candidates(blank_pages: List[int], total_pages: int, detect_scanned_blank: bool = False) -> bool:
     if not blank_pages:
         return False
-    limit = max(3, int(total_pages * 0.10))
+    # 极端保护：若所有页都被判空（常见全白坏扫描），一律拒删
+    if len(blank_pages) >= total_pages:
+        return True
+    # 扫描件双面空白背面模式允许最高 60% 空白比例（常见单面原稿双面扫描约 50% 空白背面）
+    if detect_scanned_blank:
+        limit = max(5, int(total_pages * 0.60))
+    else:
+        limit = max(3, int(total_pages * 0.10))
     return len(blank_pages) > limit
 
 
 
-def process_pdf_core(pdf_path: Path) -> Tuple[str, List[int]]:
+def process_pdf_core(pdf_path: Path, detect_scanned_blank: bool = False) -> Tuple[str, List[int]]:
     if fitz is None:
         safe_update_terminal(f"❌ [{pdf_path.name}] 缺少 PyMuPDF 库")
         return "依赖缺失", []
@@ -221,13 +269,13 @@ def process_pdf_core(pdf_path: Path) -> Tuple[str, List[int]]:
                 bridge.update_progress(i + 1, total_pages, f"扫描 {pdf_path.name} ({i + 1}/{total_pages})")
 
             page = doc[i]
-            is_blank, _ = pdf_page_is_blank(page)
+            is_blank, _ = pdf_page_is_blank(page, detect_scanned_blank=detect_scanned_blank)
             if is_blank:
                 deleted_pages.append(i + 1)
             else:
                 keep_indices.append(i)
 
-        if too_many_blank_candidates(deleted_pages, total_pages):
+        if too_many_blank_candidates(deleted_pages, total_pages, detect_scanned_blank=detect_scanned_blank):
             safe_update_terminal(
                 f"⚠️ [{pdf_path.name}] PDF 空白候选页过多 ({len(deleted_pages)}/{total_pages})，"
                 f"为避免误删已跳过。候选页: {', '.join(map(str, deleted_pages[:30]))}"
@@ -486,9 +534,12 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
         if not ensure_backup():
             return "备份失败，已跳过", []
 
-        safe_update_terminal(f"[*] [{word_path.name}] 启动 Word 引擎...")
-        word = win32com.client.DispatchEx("Word.Application")
-        word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+        safe_update_terminal(f"[*] [{word_path.name}] 启动 Word / WPS 引擎...")
+        word, _ = com_office.dispatch_word_app(win32com.client.DispatchEx)
+        try:
+            word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+        except Exception:
+            pass
         word.Visible = False
         word.DisplayAlerts = 0
 
@@ -558,14 +609,15 @@ def process_word_core(word_path: Path) -> Tuple[str, List[int]]:
                 continue
 
             page_text = page_range.Text
+            # 先执行 O(1) 纯文本判空短路，避免对有文字的正常页面做昂贵的 6 次 COM 对象遍历（大文档提速 10x~20x）
+            if not is_page_strictly_blank(page_text):
+                i -= 1
+                continue
+
             has_objects, object_reason = range_has_visible_objects(doc, page_range)
             if has_objects:
                 if i % 10 == 0:
                     safe_update_terminal(f"[*] [{word_path.name}] 第 {i} 页含{object_reason}，保留")
-                i -= 1
-                continue
-
-            if not is_page_strictly_blank(page_text):
                 i -= 1
                 continue
 
@@ -713,7 +765,7 @@ def collect_target_files(target_path: Path) -> List[Path]:
 
 
 @bridge.expose
-def run_rm_blank(target_path: str) -> Dict[str, Any]:
+def run_rm_blank(target_path: str, detect_scanned_blank: bool = False) -> Dict[str, Any]:
     try:
         if not (target_path or "").strip():
             return {"status": "error", "msg": "请选择要清理的 Word/PDF 文件或文件夹", "data": None}
@@ -726,6 +778,7 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
         total_changed = 0
         processed = 0
         failed_files = []
+        skipped_too_many = []
         error_statuses = {"文件受损/加密", "处理失败", "依赖缺失", "备份失败，已跳过"}
 
         for idx, f in enumerate(files, 1):
@@ -740,7 +793,7 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
             safe_update_terminal(f"[*] 开始处理: {f.name}")
 
             if f.suffix.lower() == ".pdf":
-                status_text, changed_pages = process_pdf_core(f)
+                status_text, changed_pages = process_pdf_core(f, detect_scanned_blank=bool(detect_scanned_blank))
             else:
                 status_text, changed_pages = process_word_core(f)
 
@@ -755,6 +808,8 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
 
             if status_text in error_statuses:
                 failed_files.append(f"{f.name} ({status_text})")
+            elif status_text == "候选过多，已跳过":
+                skipped_too_many.append(f.name)
 
             if changed_pages:
                 safe_update_terminal(f"[√] {f.name}: {status_text} | 处理页码: {', '.join(map(str, changed_pages))}")
@@ -776,6 +831,12 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
                 "msg": f"部分完成：共 {processed} 个文件，失败 {len(failed_files)} 个，累计处理 {total_changed} 页",
                 "data": {"output_path": output_ref},
             }
+        if skipped_too_many:
+            return {
+                "status": "partial",
+                "msg": f"安全跳过 {len(skipped_too_many)} 个候选空白页过多的文件（{skipped_too_many[0]} 等，请使用「PDF 预览确认」手动勾选删除），其余累计处理 {total_changed} 页",
+                "data": {"output_path": output_ref},
+            }
 
         return {
             "status": "success",
@@ -789,7 +850,7 @@ def run_rm_blank(target_path: str) -> Dict[str, Any]:
 
 
 @bridge.expose
-def preview_pdf_blank_pages(target_path: str, thumb_width: int = 160) -> Dict[str, Any]:
+def preview_pdf_blank_pages(target_path: str, thumb_width: int = 160, detect_scanned_blank: bool = False) -> Dict[str, Any]:
     """扫描单个 PDF 中的疑似空白页并返回缩略图，供用户可视化勾选确认后再删除。"""
     import base64
     import io
@@ -820,7 +881,7 @@ def preview_pdf_blank_pages(target_path: str, thumb_width: int = 160) -> Dict[st
                 if (i + 1) % 5 == 0 or i == total_pages - 1:
                     bridge.update_progress(i + 1, total_pages, f"扫描空白页预览 ({i + 1}/{total_pages})")
                 page = doc[i]
-                is_blank, reason = pdf_page_is_blank(page)
+                is_blank, reason = pdf_page_is_blank(page, detect_scanned_blank=bool(detect_scanned_blank))
                 if is_blank:
                     pw = max(1.0, float(page.rect.width))
                     scale = tw / pw

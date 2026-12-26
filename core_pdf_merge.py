@@ -95,8 +95,9 @@ def run_pdf_merge(
     output_name: str = "合并文档.pdf",
     add_bookmarks: bool = True,
     rotate_deg: Any = 0,
+    pad_even_pages: bool = False,
 ) -> Dict[str, Any]:
-    """合并多个 PDF 或文件夹内全部 PDF，自动生成/保留书签，支持统一旋转与安全防覆盖输出。"""
+    """合并多个 PDF 或文件夹内全部 PDF，自动生成/保留书签，支持统一旋转、双面装订偶数页补白与安全防覆盖输出。"""
     try:
         if isinstance(rotate_deg, bool):
             return {"status": "error", "msg": "旋转角度必须为 0、90、180 或 270"}
@@ -143,6 +144,14 @@ def run_pdf_merge(
                         bridge.update_terminal(f"  │  ⚠️ 跳过空文档: {pdf_path.name}")
                         continue
 
+                    if pad_even_pages and total_pages > 0 and total_pages % 2 == 1:
+                        last_rect = merged_doc[-1].rect
+                        merged_doc.new_page(width=last_rect.width, height=last_rect.height)
+                        total_pages += 1
+                        bridge.update_terminal(
+                            f"  │  📄 双面装订补白：已在「{pdf_path.name}」之前补 1 页空白页，确保新章从正面奇数页起印"
+                        )
+
                     start_page_1based = total_pages + 1
                     merged_doc.insert_pdf(src_doc)
                     merged_file_count += 1
@@ -154,7 +163,8 @@ def run_pdf_merge(
 
                     if add_bookmarks:
                         merged_toc.append([1, pdf_path.stem, start_page_1based, {"kind": fitz.LINK_GOTO, "page": total_pages}])
-                        prev_lvl = 1
+                        # 记录 (源层级, 输出层级) 祖先栈，避免源 TOC 跳级时同级兄弟被错误压成子级阶梯
+                        orig_stack: List[Tuple[int, int]] = [(0, 1)]
                         parent_stack: List[Tuple[int, bool]] = [(1, False)]
                         try:
                             src_toc = src_doc.get_toc(simple=False) or []
@@ -162,16 +172,19 @@ def run_pdf_merge(
                                 if not isinstance(item, (list, tuple)) or len(item) < 3:
                                     continue
                                 raw_l = item[0]
-                                lvl_i = 1 if isinstance(raw_l, bool) else max(1, int(raw_l or 1))
-                                title = str(item[1] or "")
                                 raw_p = item[2]
-                                pno = -1 if isinstance(raw_p, bool) else int(raw_p)
+                                try:
+                                    lvl_i = 1 if isinstance(raw_l, bool) else max(1, int(raw_l or 1))
+                                    pno = -1 if isinstance(raw_p, bool) else int(raw_p)
+                                except (TypeError, ValueError):
+                                    continue
+                                title = str(item[1] or "")
                                 dest = item[3] if len(item) >= 4 and isinstance(item[3], dict) else {}
 
-                                raw_lvl = max(2, lvl_i + 1)
-                                # 保证层级增量不超过 +1，防止 PyMuPDF set_toc 抛 ValueError 丢失全部书签
-                                clamped_lvl = min(9, prev_lvl + 1, raw_lvl)
-                                prev_lvl = clamped_lvl
+                                while len(orig_stack) > 1 and orig_stack[-1][0] >= lvl_i:
+                                    orig_stack.pop()
+                                clamped_lvl = min(9, orig_stack[-1][1] + 1)
+                                orig_stack.append((lvl_i, clamped_lvl))
                                 while parent_stack and parent_stack[-1][0] >= clamped_lvl:
                                     parent_stack.pop()
 
