@@ -24,7 +24,7 @@ import bridge
 _logger = logging.getLogger("app_api")
 _ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.4.2"
+APP_VERSION = "2.5.0"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
@@ -37,6 +37,8 @@ LAZY_MODULE_MAP = {
     "get_word_outline": "core_word_split",
     "run_word_split": "core_word_split",
     "run_word_merge": "core_word_merge",
+    "run_word_format": "core_word_format",
+    "preview_word_format": "core_word_format",
     "run_unlock": "core_unlock",
     "run_compress": "core_compress",
     "run_img2pdf": "core_img2pdf",
@@ -662,6 +664,7 @@ COM_TASKS = {
     "run_word_split",
     "get_word_outline",
     "run_word_merge",
+    "run_word_format",
     "run_word2pdf",
     "run_compress",
     "run_rm_blank",

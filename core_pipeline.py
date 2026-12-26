@@ -13,6 +13,7 @@ from safe_output import new_output_directory, publish_output
 
 SUPPORTED_PIPELINE_STEPS = {
     "unlock": "PDF 权限解密",
+    "wordformat": "Word 排版规整",
     "word2pdf": "Office 转 PDF",
     "rmblank": "空白页智能清理",
     "pdf2img": "PDF 转图片",
@@ -28,6 +29,7 @@ _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 
 _STEP_SUPPORTED_EXTS = {
     "unlock": {".pdf"},
+    "wordformat": {".docx", ".doc"},
     "word2pdf": {".doc", ".docx", ".xls", ".xlsx"},
     "rmblank": {".pdf", ".doc", ".docx"},
     "pdf2img": {".pdf"},
@@ -47,6 +49,7 @@ def _natural_key(name: str):
 def _collect_pipeline_inputs(
     target_paths: Union[str, Sequence[str]],
     exclude_merge_stem: str = "",
+    exclude_formatted: bool = False,
 ) -> Tuple[List[Path], Path]:
     raw_items: List[str] = []
     if isinstance(target_paths, str):
@@ -70,6 +73,7 @@ def _collect_pipeline_inputs(
     fallback_dir: Optional[Path] = None
     allowed = {".pdf", ".doc", ".docx", ".xls", ".xlsx"} | _IMAGE_EXTS
     blankbak_pat = re.compile(r"\.blankbak(?:_\d+)?(?: \(\d+\))?$", re.IGNORECASE)
+    formatted_pat = re.compile(r"_已排版(?: \(\d+\))?$", re.IGNORECASE)
 
     for raw in raw_items:
         p = Path(raw).resolve()
@@ -93,6 +97,7 @@ def _collect_pipeline_inputs(
                     and not f.name.startswith("~$")
                     and "_流水线产出" not in f.stem
                     and not blankbak_pat.search(f.stem)
+                    and not (exclude_formatted and formatted_pat.search(f.stem))
                     and not (merge_excl_pat and merge_excl_pat.fullmatch(f.name))
                 ):
                     key = str(f.resolve()).lower()
@@ -693,15 +698,24 @@ def _restore_pdf_structure(pdf_path: Path, snapshot: Optional[Dict[str, Any]]) -
 
 
 def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) -> str:
-    """在执行重型步骤前预检明显断链的步骤组合（如 pdf2img 后直接接 PDF 步骤却漏选 img2pdf）。"""
+    """在执行重型步骤前预检明显断链或倒置的步骤组合（如 pdf2img 后漏选 img2pdf、word2pdf 后再接 wordformat）。"""
     pdf_downstream = {"unlock", "pdfclean", "rmblank", "pdfmerge", "watermark", "ocr", "compress"}
     has_pdf_input = any(p.suffix.lower() == ".pdf" for p in inputs)
     has_office_input = any(p.suffix.lower() in {".doc", ".docx", ".xls", ".xlsx"} for p in inputs)
+    has_word_in_flow = any(p.suffix.lower() in {".doc", ".docx"} for p in inputs)
 
     has_pdf_in_flow = has_pdf_input
     has_img_dir_in_flow = False
+    seen_word2pdf = False
     for idx, step_id in enumerate(step_list):
-        if step_id == "word2pdf":
+        if step_id == "wordformat":
+            if seen_word2pdf:
+                return "步骤顺序冲突：「Word 排版规整」位于「Office 转 PDF」之后，Word 文档已转为 PDF，请将其置于「Office 转 PDF」之前"
+            if has_img_dir_in_flow and not has_word_in_flow:
+                return "步骤顺序冲突：「Word 排版规整」无法处理「PDF 转图片」生成的图片目录，请将其置于「PDF 转图片」之前或取消勾选"
+        elif step_id == "word2pdf":
+            seen_word2pdf = True
+            has_word_in_flow = False
             if has_office_input:
                 has_pdf_in_flow = True
         elif step_id == "pdf2img":
@@ -723,6 +737,31 @@ def _validate_step_sequence(step_list: Sequence[str], inputs: Sequence[Path]) ->
                 f"但未勾选「图片合成 PDF」将图片重新合回 PDF"
             )
     return ""
+
+
+def _resolve_word_format_config(opts: Dict[str, Any]) -> Dict[str, Any]:
+    """统一解析并前置校验流水线中的 Word 排版配置，避免重型前序步骤跑完才暴露无效配置。"""
+    import core_word_format
+
+    raw_cfg = opts.get("word_format_config")
+    if raw_cfg is not None:
+        if not isinstance(raw_cfg, dict):
+            raise ValueError("word_format_config 必须为字典配置对象")
+        wf_cfg = dict(raw_cfg)
+        if "preset" not in wf_cfg and opts.get("wfmt_preset"):
+            wf_cfg["preset"] = str(_opt_or_default(opts, "wfmt_preset", "tender"))
+    else:
+        wf_cfg = {
+            "preset": str(_opt_or_default(opts, "wfmt_preset", "tender")),
+            "format_body": _opt_bool(opts, "wfmt_format_body", False),
+            "detect_fake_headings": _opt_bool(opts, "wfmt_detect_fake", False),
+        }
+
+    norm = core_word_format._normalize_config(wf_cfg)
+    any_h = any(h["enabled"] for h in norm["headings"].values())
+    if not any_h and not norm["body"]["enabled"] and not norm["tables"]["enabled"]:
+        raise ValueError("Word 排版配置未启用任何标题级别或正文/表格规整，请在「Word 排版规整」面板开启至少一项或改选内置预设")
+    return wf_cfg
 
 
 def _run_step_on_file(step_id: str, file_path: Path, opts: Dict[str, Any]) -> Tuple[Path, bool]:
@@ -751,6 +790,12 @@ def _run_step_on_file(step_id: str, file_path: Path, opts: Dict[str, Any]) -> Tu
             0,
             True,
         )
+    elif step_id == "wordformat":
+        import core_word_format
+        wf_cfg = opts.get("_resolved_word_format_config")
+        if not isinstance(wf_cfg, dict):
+            wf_cfg = _resolve_word_format_config(opts)
+        res = core_word_format.run_word_format(str(file_path), wf_cfg)
     elif step_id == "word2pdf":
         import core_word2pdf
         res = core_word2pdf.run_word2pdf(str(file_path), False, True, True, "标题", False)
@@ -872,13 +917,24 @@ def run_pipeline(
             safe_merge = core_pdf_merge._validate_output_name(str(opts.get("merge_name") or "流水线合并.pdf"))
             exclude_merge_stem = Path(safe_merge).stem
 
-        inputs, out_parent = _collect_pipeline_inputs(target_paths, exclude_merge_stem=exclude_merge_stem)
+        inputs, out_parent = _collect_pipeline_inputs(
+            target_paths,
+            exclude_merge_stem=exclude_merge_stem,
+            exclude_formatted=("wordformat" in step_list),
+        )
         if not inputs:
             return {"status": "error", "msg": "未找到可处理的 PDF / Office / 图片文件"}
 
         seq_err = _validate_step_sequence(step_list, inputs)
         if seq_err:
             return {"status": "error", "msg": seq_err}
+
+        run_opts = dict(opts)
+        if "wordformat" in step_list:
+            try:
+                run_opts["_resolved_word_format_config"] = _resolve_word_format_config(run_opts)
+            except ValueError as ve:
+                return {"status": "error", "msg": str(ve)}
 
         flow_desc = " → ".join(SUPPORTED_PIPELINE_STEPS[s] for s in step_list)
         bridge.update_terminal(f"▶ 启动自动化流水线 ({len(inputs)} 个文件): {flow_desc}")
@@ -1061,11 +1117,17 @@ def run_pipeline(
                                                 f"  ├─ 已暂存原 PDF 结构（{'、'.join(s_parts)}）待合成后自动还原"
                                             )
                                 with bridge.progress_scope(item_idx / n_items, (item_idx + 1) / n_items):
-                                    new_wk, did_run = _run_step_on_file(step_id, wk, opts)
+                                    try:
+                                        new_wk, did_run = _run_step_on_file(step_id, wk, run_opts)
+                                    except RuntimeError as step_err:
+                                        err_txt = str(step_err).replace(str(wk), orig.name).replace(wk.name, orig.name)
+                                        if orig.name not in err_txt:
+                                            err_txt = f"{orig.name}: {err_txt}"
+                                        raise RuntimeError(err_txt) from step_err
                                 if did_run:
                                     ran_any = True
                                 next_files.append((orig, new_wk, ex, captured_meta if did_run else pdf_meta))
-                            if not ran_any and step_id != "word2pdf":
+                            if not ran_any and step_id not in ("word2pdf", "wordformat"):
                                 if any(wk.is_dir() for _, wk, _, _ in current_files):
                                     hint = "（若前序执行了「PDF 转图片」，请勾选「图片合成 PDF」将其合回 PDF）"
                                 elif step_id == "rmblank":

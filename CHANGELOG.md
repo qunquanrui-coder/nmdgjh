@@ -1,5 +1,17 @@
 # 更新日志
 
+## v2.5.0
+
+- **新增独立工具「Word 排版规整」（多级标题、正文与表格批量样式规范化）**：
+  - [core_word_format.py](core_word_format.py)：基于 OOXML 底层精准改写单个或文件夹内 `.docx` / `.doc` 文档样式（旧版 `.doc` 经本地 Word COM 安全升级转换，内置防口令弹窗/防编码阻塞与取消检查），严格遵循 ECMA-376 元素顺序并保留原文档图片、公式、页眉页脚、书签、超链接与目录域。
+  - **多级标题 1~6 全维度精细化配置**：支持按级别分别指定中文字体（`w:eastAsia`）、西文字体（`w:ascii`/`w:hAnsi`/`w:cs`）、中文字号/磅值（如小二、三号、小四等）、加粗、斜体、颜色、对齐方式、段前/段后间距及行距；自动清除主题字体/主题色及 `w14:textFill` 特效防止 Word 覆盖，显式写入关闭加粗/斜体标签防止样式继承回弹；深度遍历 `<w:hyperlink>` / `<w:ins>` / `<w:sdt>` 等内联容器，保护 7~9 级大纲标题不受误改，并仅对标题专属的多级编号同步字体字号（自动跳过与正文或表格共享的编号）。
+  - **三大内置预设 + 标题扫描预览 + 伪标题智能识别**：内置「招投标书规范」「国标公文（GB/T 9704）」「现代技术报告」三大规范预设；支持执行前扫描预览文档各级标题分布；提供可选「智能识别伪标题并提升为正规大纲标题」（支持中文章节与多级数字编号，精准排除小数、日期、IP 与版本号）以及可选「正文（首行缩进 2 字符，自动保护项目符号列表悬挂缩进与行内图最小行距）」与「表格文字（合并单元格去重）」统一规整。
+- **接入「自动化流水线」与工作台全链路适配**：
+  - [core_pipeline.py](core_pipeline.py)、[app_api.py](app_api.py)、[web/index.html](web/index.html)、[web/style.css](web/style.css)、[web/script.js](web/script.js)：在自动化流水线中前置新增 `wordformat`（Word 排版规整）步骤（排在「Office 转 PDF」之前），支持「跟随独立工具面板自定义规则」与三大快捷预设一键切换；增加步骤顺序约束、入参前置校验、目录重跑自动跳过 `*_已排版.docx`、加密 `.docx` 友好报错，并完整接入深/浅主题样式、结果接力、`Ctrl+K` 命令面板与首页智能拖放（精准区分 Word 与 Excel 推荐）。
+- **PyInstaller 打包加固与多 Agent 交叉验证（118 项全量回归）**：
+  - [build_modern.py](build_modern.py)：补齐 `core_word_format`、`lxml` / `lxml.etree` / `lxml._elementpath` 隐藏导入与 `docx` 模板数据收集（`--collect-data=docx`），并在构建产物校验中强检 `docx/templates/default.docx` 与 `lxml.etree` 二进制扩展完整性。
+  - [tests/test_word_format.py](tests/test_word_format.py)：经 3-Agent 独立交叉验证审计并逐项修复 OOXML 编号同步、样式继承引用、复域状态机目录识别、合并单元格代理复用、COM 防弹窗、流水线顺序及矩阵控件双主题样式等全部隐患，自动化回归测试扩充至 **118 项全部通过**。
+
 ## v2.4.2
 
 - **自动化流水线跨「PDF 转图片 → 图片合成 PDF」无损保留原 PDF 书签与页内跳转链接**：

@@ -53,7 +53,7 @@ APP_DISPLAY_NAME = "泉墨工坊"
 APP_DESCRIPTION = "泉墨工坊 - 本地桌面文档工具箱"
 APP_COMPANY = "qunquanrui-coder"
 APP_COPYRIGHT = "Copyright (c) 2026 qunquanrui-coder. All rights reserved."
-APP_VERSION = os.environ.get("APP_VERSION", "2.4.2")
+APP_VERSION = os.environ.get("APP_VERSION", "2.5.0")
 
 DIST_DIR = ROOT / "dist"
 BUILD_DIR = ROOT / "build"
@@ -253,6 +253,10 @@ def build_pyinstaller_command(dist_dir: Optional[Path] = None) -> list[str]:
         "--hidden-import=openpyxl",
         "--hidden-import=pdfplumber",
         "--hidden-import=docx",
+        "--hidden-import=lxml",
+        "--hidden-import=lxml.etree",
+        "--hidden-import=lxml._elementpath",
+        "--collect-data=docx",
         "--hidden-import=PIL",
         "--hidden-import=pdf2docx",
         "--hidden-import=img2pdf",
@@ -302,6 +306,7 @@ def build_pyinstaller_command(dist_dir: Optional[Path] = None) -> list[str]:
         "--hidden-import=core_split",
         "--hidden-import=core_unlock",
         "--hidden-import=core_word2pdf",
+        "--hidden-import=core_word_format",
         "--hidden-import=core_word_merge",
         "--hidden-import=core_word_split",
     ]
@@ -387,6 +392,8 @@ def verify_output(app_dir: Path) -> None:
             ("WebView2Loader.dll (pywebview)", "WebView2Loader.dll"),
             ("RapidOCR 配置文件 (config.yaml)", "rapidocr/config.yaml"),
             ("RapidOCR 模型清单 (default_models.yaml)", "rapidocr/default_models.yaml"),
+            ("python-docx 模板 (default.docx)", "docx/templates/default.docx"),
+            ("lxml 原生扩展 (etree)", "etree*.pyd"),
         ):
             found = list(internal_dir.rglob(pattern)) if "/" not in pattern else [internal_dir / pattern]
             if not any(p.is_file() for p in found):

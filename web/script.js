@@ -10,12 +10,14 @@ let stopBtnResetTimer = null;
 const runningTasks = new Set();
 const inspectTokens = {};
 let outlineRequestToken = 0;
+let wfmtPreviewToken = 0;
 
 const VALID_OCR_ENGINES = new Set(["rapidocr", "tesseract"]);
 const VALID_OCR_ENHANCE = new Set(["auto", "blur", "fast"]);
 const VALID_OCR_DPIS = new Set(["150", "220", "300"]);
 
 const PRIMARY_INPUT_BY_VIEW = {
+  wfmt: "wfmt-path",
   pdfwm: "pdfwm-path",
   ocrextract: "ocrextract-path",
   p2w: "p2w-path",
@@ -82,10 +84,30 @@ const PERSISTED_FIELD_IDS = [
   "pipe-ocr-enh",
   "pipe-p2i-edge",
   "pipe-p2i-q",
+  "pipe-wfmt-preset",
+  "pipe-wfmt-body",
+  "pipe-wfmt-fake",
+  "wfmt-line-preset",
+  "wfmt-sync-num",
+  "wfmt-detect-fake",
+  "wfmt-format-body",
+  "wfmt-format-tables",
+  "wfmt-body-cn",
+  "wfmt-body-en",
+  "wfmt-body-size",
+  "wfmt-body-color",
+  "wfmt-body-indent",
+  "wfmt-body-line",
+  "wfmt-tbl-cn",
+  "wfmt-tbl-en",
+  "wfmt-tbl-size",
+  "wfmt-tbl-color",
+  "wfmt-tbl-bold-hdr",
 ];
 
 const TASK_LABELS = {
   pipeline: "自动化流水线",
+  wfmt: "Word 排版规整",
   pdfmerge: "PDF 合并与整理",
   pdfwm: "PDF 水印与页码",
   ocrextract: "通用 OCR 文字提取",
@@ -107,6 +129,7 @@ const TASK_LABELS = {
 };
 
 const REQUIRED_PATH_FIELDS = {
+  wfmt: ["wfmt-path"],
   pdfwm: ["pdfwm-path"],
   ocrextract: ["ocrextract-path"],
   p2w: ["p2w-path"],
@@ -128,7 +151,8 @@ const REQUIRED_PATH_FIELDS = {
 
 const VIEW_META = {
   dashboard: ["运行概览", "本地文档处理工作台 · 全离线零上传 · 原文件防覆盖保护", ["全离线处理", "原文件防覆盖"]],
-  pipeline: ["自动化流水线", "将去黑边、OCR、合并、页码与瘦身串联为一气呵成的离线工作流", ["隔离临时区", "原文件零污染"]],
+  pipeline: ["自动化流水线", "将 Word 排版、去黑边、OCR、合并、页码与瘦身串联为一气呵成的离线工作流", ["隔离临时区", "原文件零污染"]],
+  wfmt: ["Word 排版规整", "多级标题（1~6 级）中英文字体、字号、加粗、段距与正文/表格批量统一", ["OOXML 原生规整", "无需 Office", "防覆盖安全输出"]],
   pdfmerge: ["PDF 合并与整理", "跨目录多选 PDF 自由排序合并，自动按文件名生成并保留目录书签", ["自由拖拽排序", "自动书签"]],
   pdfwm: ["PDF 水印与页码", "中文抗锯齿斜角文字水印、透明印章水印与自动页码装订", ["旋转页精准适配", "防覆盖安全输出"]],
   ocrextract: ["通用 OCR 文字提取", "批量识别图片与扫描 PDF，一键导出 TXT / Markdown / Word 并支持在线复制", ["PP-OCRv5/v6 AI", "模糊增强"]],
@@ -162,6 +186,7 @@ const thumbStates = {
 
 const PIPELINE_STEP_ORDER = [
   "unlock",
+  "wordformat",
   "word2pdf",
   "rmblank",
   "pdf2img",
@@ -174,6 +199,7 @@ const PIPELINE_STEP_ORDER = [
 ];
 const PIPELINE_STEP_LABELS = {
   unlock: "PDF 权限解密",
+  wordformat: "Word 排版规整",
   word2pdf: "Office 转 PDF",
   rmblank: "空白页智能清理",
   pdf2img: "PDF 转图片",
@@ -184,6 +210,63 @@ const PIPELINE_STEP_LABELS = {
   ocr: "RapidOCR AI 增强",
   compress: "文档极限瘦身",
 };
+
+const WFMT_SIZE_OPTIONS = [
+  { val: "26", label: "一号 (26pt)" },
+  { val: "24", label: "小一 (24pt)" },
+  { val: "22", label: "二号 (22pt)" },
+  { val: "18", label: "小二 (18pt)" },
+  { val: "16", label: "三号 (16pt)" },
+  { val: "15", label: "小三 (15pt)" },
+  { val: "14", label: "四号 (14pt)" },
+  { val: "12", label: "小四 (12pt)" },
+  { val: "10.5", label: "五号 (10.5pt)" },
+  { val: "9", label: "小五 (9pt)" },
+];
+
+const WFMT_PRESETS = {
+  tender: {
+    linePreset: "multiple:1.5",
+    headings: {
+      1: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "16", bold: true, italic: false, color: "#000000", align: "left", space_before: 12, space_after: 6 },
+      2: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "14", bold: true, italic: false, color: "#000000", align: "left", space_before: 10, space_after: 4 },
+      3: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 6, space_after: 4 },
+      4: { enabled: true, cn_font: "楷体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 4, space_after: 2 },
+      5: { enabled: true, cn_font: "宋体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 2, space_after: 2 },
+      6: { enabled: true, cn_font: "宋体", en_font: "Times New Roman", size_pt: "12", bold: false, italic: false, color: "#000000", align: "left", space_before: 2, space_after: 2 },
+    },
+    body: { cn: "宋体", en: "Times New Roman", size: "12", color: "#000000", indent: 2, line: "multiple:1.5", spaceAfter: 0 },
+    table: { cn: "宋体", en: "Times New Roman", size: "10.5", color: "#000000", boldHeader: true },
+  },
+  gov: {
+    linePreset: "exact:28",
+    headings: {
+      1: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
+      2: { enabled: true, cn_font: "楷体_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
+      3: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: true, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
+      4: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
+      5: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
+      6: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
+    },
+    body: { cn: "仿宋_GB2312", en: "Times New Roman", size: "16", color: "#000000", indent: 2, line: "exact:28", spaceAfter: 0 },
+    table: { cn: "仿宋_GB2312", en: "Times New Roman", size: "12", color: "#000000", boldHeader: true },
+  },
+  report: {
+    linePreset: "multiple:1.35",
+    headings: {
+      1: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "18", bold: true, italic: false, color: "#1e293b", align: "left", space_before: 14, space_after: 6 },
+      2: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "14", bold: true, italic: false, color: "#1e293b", align: "left", space_before: 10, space_after: 4 },
+      3: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "12", bold: true, italic: false, color: "#334155", align: "left", space_before: 6, space_after: 3 },
+      4: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "10.5", bold: true, italic: false, color: "#334155", align: "left", space_before: 4, space_after: 2 },
+      5: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "10.5", bold: true, italic: false, color: "#334155", align: "left", space_before: 2, space_after: 2 },
+      6: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "10.5", bold: false, italic: false, color: "#334155", align: "left", space_before: 2, space_after: 2 },
+    },
+    body: { cn: "微软雅黑", en: "Arial", size: "10.5", color: "#1f2937", indent: 0, line: "multiple:1.35", spaceAfter: 4 },
+    table: { cn: "微软雅黑", en: "Arial", size: "9", color: "#1f2937", boldHeader: true },
+  },
+};
+let activeWfmtPreset = "tender";
+let wfmtHeadingsState = JSON.parse(JSON.stringify(WFMT_PRESETS.tender.headings));
 const PIPELINE_PRESETS = {
   word_raster_ocr: ["word2pdf", "pdf2img", "img2pdf", "ocr", "compress"],
   scan_archive: ["pdfclean", "ocr", "compress"],
@@ -561,7 +644,7 @@ function updateGlobalRunningState() {
   } else {
     bar.classList.remove("busy");
     textEl.textContent = "本地引擎已就绪";
-    countEl.textContent = "19 工具";
+    countEl.textContent = "20 工具";
   }
 }
 
@@ -833,6 +916,11 @@ function clearField(id) {
   if (id === "rmblank-path") {
     resetThumbState("rmblank");
   }
+  if (id === "wfmt-path") {
+    wfmtPreviewToken += 1;
+    const pBox = document.getElementById("wfmt-preview-box");
+    if (pBox) pBox.classList.remove("visible");
+  }
   if (id === "wsplit-path") {
     outlineRequestToken += 1;
     wsplit_recommended = null;
@@ -1090,6 +1178,11 @@ function onPathInputChanged(inputId) {
   if (inputId === "split-path") resetThumbState("split");
   else if (inputId === "pdfreplace-target") resetThumbState("pdfreplace");
   else if (inputId === "rmblank-path") resetThumbState("rmblank");
+  else if (inputId === "wfmt-path") {
+    wfmtPreviewToken += 1;
+    const pBox = document.getElementById("wfmt-preview-box");
+    if (pBox) pBox.classList.remove("visible");
+  }
 }
 
 function resetThumbState(viewKey) {
@@ -1691,6 +1784,515 @@ function syncPipelineUI() {
   if (p2iOpts) {
     p2iOpts.style.display = pipelineActiveSteps.has("pdf2img") ? "flex" : "none";
   }
+  const wfmtOpts = document.getElementById("pipe-wfmt-opts");
+  if (wfmtOpts) {
+    const showWfmt = pipelineActiveSteps.has("wordformat");
+    wfmtOpts.style.display = showWfmt ? "flex" : "none";
+    const pPreset = document.getElementById("pipe-wfmt-preset")?.value || "custom";
+    const isCustom = pPreset === "custom";
+    const qFlags = document.getElementById("pipe-wfmt-quick-flags");
+    const cHint = document.getElementById("pipe-wfmt-custom-hint");
+    if (qFlags) qFlags.style.display = isCustom ? "none" : "inline-flex";
+    if (cHint) cHint.style.display = isCustom ? "inline" : "none";
+  }
+}
+
+// ---------- Word 多级标题与正文批量排版 UI ----------
+function saveWfmtHeadingsState() {
+  try {
+    localStorage.setItem(
+      "qq_toolbox_wfmt_headings_v1",
+      JSON.stringify({ preset: activeWfmtPreset, headings: wfmtHeadingsState })
+    );
+  } catch (_) {}
+}
+
+const WFMT_VALID_ALIGNS = new Set(["left", "center", "right", "keep"]);
+
+function sanitizeWfmtHeadingRule(lvl, item, fallbackRule) {
+  const base = fallbackRule || WFMT_PRESETS.tender.headings[lvl];
+  const src = item && typeof item === "object" ? item : {};
+  const cn = typeof src.cn_font === "string" && src.cn_font.trim() ? src.cn_font.trim() : base.cn_font;
+  const en = typeof src.en_font === "string" && src.en_font.trim() ? src.en_font.trim() : base.en_font;
+  const rawSz = parseFloat(src.size_pt);
+  const sz = Number.isFinite(rawSz) && rawSz >= 5 && rawSz <= 96 ? String(Number(rawSz.toFixed(2))) : String(base.size_pt);
+  const col = typeof src.color === "string" && /^#[0-9a-fA-F]{6}$/.test(src.color.trim()) ? src.color.trim() : base.color;
+  const al = typeof src.align === "string" && WFMT_VALID_ALIGNS.has(src.align) ? src.align : base.align;
+  const rawSb = parseFloat(src.space_before);
+  const sb = Number.isFinite(rawSb) && rawSb >= 0 ? Math.min(120, Math.round(rawSb * 100) / 100) : base.space_before;
+  const rawSa = parseFloat(src.space_after);
+  const sa = Number.isFinite(rawSa) && rawSa >= 0 ? Math.min(120, Math.round(rawSa * 100) / 100) : base.space_after;
+  return {
+    enabled: typeof src.enabled === "boolean" ? src.enabled : Boolean(base.enabled),
+    cn_font: cn,
+    en_font: en,
+    size_pt: sz,
+    bold: typeof src.bold === "boolean" ? src.bold : Boolean(base.bold),
+    italic: typeof src.italic === "boolean" ? src.italic : Boolean(base.italic),
+    color: col,
+    align: al,
+    space_before: sb,
+    space_after: sa,
+  };
+}
+
+function loadWfmtHeadingsState() {
+  try {
+    const raw = localStorage.getItem("qq_toolbox_wfmt_headings_v1");
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      if (parsed.preset && WFMT_PRESETS[parsed.preset]) {
+        activeWfmtPreset = parsed.preset;
+      }
+      const presetHeadings = (WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender).headings;
+      wfmtHeadingsState = JSON.parse(JSON.stringify(presetHeadings));
+      if (parsed.headings && typeof parsed.headings === "object") {
+        for (let lvl = 1; lvl <= 6; lvl += 1) {
+          const item = parsed.headings[lvl] || parsed.headings[String(lvl)];
+          wfmtHeadingsState[lvl] = sanitizeWfmtHeadingRule(lvl, item, presetHeadings[lvl]);
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+function parseLinePresetValue(raw) {
+  const parts = String(raw || "multiple:1.5").split(":");
+  const rule = parts[0] || "multiple";
+  const val = parseFloat(parts[1] || "1.5");
+  return { line_rule: rule, line_value: Number.isFinite(val) ? val : 1.5 };
+}
+
+function renderWordFormatHeadingRows() {
+  const tbody = document.getElementById("wfmt-heading-tbody");
+  if (!tbody) return;
+  tbody.textContent = "";
+
+  for (let lvl = 1; lvl <= 6; lvl += 1) {
+    const rule = wfmtHeadingsState[lvl] || WFMT_PRESETS.tender.headings[lvl];
+    const tr = document.createElement("tr");
+    if (!rule.enabled) tr.classList.add("is-disabled");
+
+    // 1. 级别复选框
+    const tdLvl = document.createElement("td");
+    const lbl = document.createElement("label");
+    lbl.className = "wfmt-lvl-label";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = Boolean(rule.enabled);
+    chk.onchange = () => {
+      rule.enabled = chk.checked;
+      tr.classList.toggle("is-disabled", !rule.enabled);
+      saveWfmtHeadingsState();
+    };
+    const sp = document.createElement("span");
+    sp.textContent = `标题 ${lvl}`;
+    lbl.appendChild(chk);
+    lbl.appendChild(sp);
+    tdLvl.appendChild(lbl);
+    tr.appendChild(tdLvl);
+
+    // 2. 中文字体
+    const basePresetH = (WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender).headings[lvl];
+    const tdCn = document.createElement("td");
+    const inCn = document.createElement("input");
+    inCn.type = "text";
+    inCn.setAttribute("list", "wfmt-cn-fonts");
+    inCn.value = rule.cn_font || basePresetH.cn_font;
+    inCn.style.width = "100%";
+    inCn.onchange = () => {
+      rule.cn_font = inCn.value.trim() || basePresetH.cn_font;
+      inCn.value = rule.cn_font;
+      saveWfmtHeadingsState();
+    };
+    tdCn.appendChild(inCn);
+    tr.appendChild(tdCn);
+
+    // 3. 西文字体
+    const tdEn = document.createElement("td");
+    const inEn = document.createElement("input");
+    inEn.type = "text";
+    inEn.setAttribute("list", "wfmt-en-fonts");
+    inEn.value = rule.en_font || basePresetH.en_font;
+    inEn.style.width = "100%";
+    inEn.onchange = () => {
+      rule.en_font = inEn.value.trim() || basePresetH.en_font;
+      inEn.value = rule.en_font;
+      saveWfmtHeadingsState();
+    };
+    tdEn.appendChild(inEn);
+    tr.appendChild(tdEn);
+
+    // 4. 字号
+    const tdSz = document.createElement("td");
+    const selSz = document.createElement("select");
+    selSz.style.width = "100%";
+    let matchedSz = false;
+    WFMT_SIZE_OPTIONS.forEach((opt) => {
+      const o = document.createElement("option");
+      o.value = opt.val;
+      o.textContent = opt.label;
+      if (String(rule.size_pt) === opt.val) {
+        o.selected = true;
+        matchedSz = true;
+      }
+      selSz.appendChild(o);
+    });
+    if (!matchedSz) {
+      const customOpt = document.createElement("option");
+      customOpt.value = String(rule.size_pt);
+      customOpt.textContent = `自定义 (${rule.size_pt}pt)`;
+      customOpt.selected = true;
+      selSz.appendChild(customOpt);
+    }
+    selSz.onchange = () => {
+      rule.size_pt = selSz.value;
+      saveWfmtHeadingsState();
+    };
+    tdSz.appendChild(selSz);
+    tr.appendChild(tdSz);
+
+    // 5. 加粗 / 斜体切换按钮
+    const tdBi = document.createElement("td");
+    tdBi.style.whiteSpace = "nowrap";
+    const btnB = document.createElement("button");
+    btnB.type = "button";
+    btnB.className = "wfmt-style-toggle" + (rule.bold ? " active" : "");
+    btnB.title = "加粗";
+    btnB.textContent = "B";
+    btnB.onclick = () => {
+      rule.bold = !rule.bold;
+      btnB.classList.toggle("active", rule.bold);
+      saveWfmtHeadingsState();
+    };
+    const btnI = document.createElement("button");
+    btnI.type = "button";
+    btnI.className = "wfmt-style-toggle" + (rule.italic ? " active" : "");
+    btnI.style.marginLeft = "4px";
+    btnI.style.fontStyle = "italic";
+    btnI.title = "斜体";
+    btnI.textContent = "I";
+    btnI.onclick = () => {
+      rule.italic = !rule.italic;
+      btnI.classList.toggle("active", rule.italic);
+      saveWfmtHeadingsState();
+    };
+    tdBi.appendChild(btnB);
+    tdBi.appendChild(btnI);
+    tr.appendChild(tdBi);
+
+    // 6. 颜色
+    const tdCol = document.createElement("td");
+    const inCol = document.createElement("input");
+    inCol.type = "color";
+    inCol.value = /^#[0-9a-fA-F]{6}$/.test(rule.color || "") ? rule.color : "#000000";
+    inCol.onchange = () => {
+      rule.color = inCol.value;
+      saveWfmtHeadingsState();
+    };
+    tdCol.appendChild(inCol);
+    tr.appendChild(tdCol);
+
+    // 7. 对齐
+    const tdAl = document.createElement("td");
+    const selAl = document.createElement("select");
+    selAl.style.width = "100%";
+    [
+      ["left", "左对齐"],
+      ["center", "居中"],
+      ["right", "右对齐"],
+      ["keep", "保持"],
+    ].forEach(([v, t]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = t;
+      if ((rule.align || "left") === v) o.selected = true;
+      selAl.appendChild(o);
+    });
+    selAl.onchange = () => {
+      rule.align = selAl.value;
+      saveWfmtHeadingsState();
+    };
+    tdAl.appendChild(selAl);
+    tr.appendChild(tdAl);
+
+    // 8. 段前
+    const tdSb = document.createElement("td");
+    const inSb = document.createElement("input");
+    inSb.type = "number";
+    inSb.min = "0";
+    inSb.max = "120";
+    inSb.step = "1";
+    inSb.style.width = "54px";
+    inSb.value = String(rule.space_before ?? 6);
+    inSb.onchange = () => {
+      const v = parseFloat(inSb.value);
+      rule.space_before = Number.isFinite(v) && v >= 0 ? Math.min(120, v) : 0;
+      inSb.value = String(rule.space_before);
+      saveWfmtHeadingsState();
+    };
+    tdSb.appendChild(inSb);
+    tr.appendChild(tdSb);
+
+    // 9. 段后
+    const tdSa = document.createElement("td");
+    const inSa = document.createElement("input");
+    inSa.type = "number";
+    inSa.min = "0";
+    inSa.max = "120";
+    inSa.step = "1";
+    inSa.style.width = "54px";
+    inSa.value = String(rule.space_after ?? 4);
+    inSa.onchange = () => {
+      const v = parseFloat(inSa.value);
+      rule.space_after = Number.isFinite(v) && v >= 0 ? Math.min(120, v) : 0;
+      inSa.value = String(rule.space_after);
+      saveWfmtHeadingsState();
+    };
+    tdSa.appendChild(inSa);
+    tr.appendChild(tdSa);
+
+    tbody.appendChild(tr);
+  }
+}
+
+function applyWordFormatPreset(presetKey, shouldSave = true) {
+  const p = WFMT_PRESETS[presetKey];
+  if (!p) return;
+  activeWfmtPreset = presetKey;
+  wfmtHeadingsState = JSON.parse(JSON.stringify(p.headings));
+  document.querySelectorAll(".wfmt-preset-card[data-wfmt-preset]").forEach((card) => {
+    card.classList.toggle("active", card.getAttribute("data-wfmt-preset") === presetKey);
+  });
+
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = String(v);
+  };
+  setVal("wfmt-line-preset", p.linePreset);
+  setVal("wfmt-body-cn", p.body.cn);
+  setVal("wfmt-body-en", p.body.en);
+  setVal("wfmt-body-size", p.body.size);
+  setVal("wfmt-body-color", p.body.color);
+  setVal("wfmt-body-indent", p.body.indent);
+  setVal("wfmt-body-line", p.body.line);
+  setVal("wfmt-tbl-cn", p.table.cn);
+  setVal("wfmt-tbl-en", p.table.en);
+  setVal("wfmt-tbl-size", p.table.size);
+  setVal("wfmt-tbl-color", p.table.color);
+  const tblHdr = document.getElementById("wfmt-tbl-bold-hdr");
+  if (tblHdr) tblHdr.checked = Boolean(p.table.boldHeader);
+
+  renderWordFormatHeadingRows();
+  if (shouldSave) {
+    saveWfmtHeadingsState();
+    savePreferences();
+  }
+}
+
+function closeWordFormatPreview() {
+  wfmtPreviewToken += 1;
+  const box = document.getElementById("wfmt-preview-box");
+  if (box) box.classList.remove("visible");
+}
+
+function normalizeWfmtFontFields() {
+  const presetObj = WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender;
+  [
+    ["wfmt-body-cn", presetObj.body.cn],
+    ["wfmt-body-en", presetObj.body.en],
+    ["wfmt-tbl-cn", presetObj.table.cn],
+    ["wfmt-tbl-en", presetObj.table.en],
+  ].forEach(([id, fallback]) => {
+    const el = document.getElementById(id);
+    if (el && !el.value.trim()) {
+      el.value = fallback;
+    }
+  });
+}
+
+function syncWordFormatUI() {
+  normalizeWfmtFontFields();
+  const bodyBox = document.getElementById("wfmt-body-opts");
+  const tblBox = document.getElementById("wfmt-table-opts");
+  const bodyOn = Boolean(document.getElementById("wfmt-format-body")?.checked);
+  const tblOn = Boolean(document.getElementById("wfmt-format-tables")?.checked);
+  if (bodyBox) bodyBox.classList.toggle("visible", bodyOn);
+  if (tblBox) tblBox.classList.toggle("visible", tblOn);
+  document.querySelectorAll(".wfmt-preset-card[data-wfmt-preset]").forEach((card) => {
+    card.classList.toggle("active", card.getAttribute("data-wfmt-preset") === activeWfmtPreset);
+  });
+}
+
+function collectWordFormatConfig() {
+  normalizeWfmtFontFields();
+  const presetObj = WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender;
+  const lineCfg = parseLinePresetValue(document.getElementById("wfmt-line-preset")?.value || presetObj.linePreset);
+  const bodyLineCfg = parseLinePresetValue(document.getElementById("wfmt-body-line")?.value || presetObj.body.line);
+  const headingsPayload = {};
+  for (let lvl = 1; lvl <= 6; lvl += 1) {
+    const cleanH = sanitizeWfmtHeadingRule(lvl, wfmtHeadingsState[lvl], presetObj.headings[lvl]);
+    headingsPayload[String(lvl)] = {
+      enabled: cleanH.enabled,
+      cn_font: cleanH.cn_font,
+      en_font: cleanH.en_font,
+      size_pt: parseFloat(cleanH.size_pt),
+      bold: cleanH.bold,
+      italic: cleanH.italic,
+      color: cleanH.color,
+      align: cleanH.align,
+      space_before: cleanH.space_before,
+      space_after: cleanH.space_after,
+    };
+  }
+  const bodyEnabled = Boolean(document.getElementById("wfmt-format-body")?.checked);
+  const indentRaw = parseFloat(document.getElementById("wfmt-body-indent")?.value || "");
+  const safeIndent = bodyEnabled
+    ? (Number.isFinite(indentRaw) ? Math.min(10, Math.max(0, indentRaw)) : presetObj.body.indent)
+    : presetObj.body.indent;
+
+  return {
+    preset: activeWfmtPreset,
+    line_rule: lineCfg.line_rule,
+    line_value: lineCfg.line_value,
+    headings: headingsPayload,
+    detect_fake_headings: Boolean(document.getElementById("wfmt-detect-fake")?.checked),
+    promote_fake_outline: true,
+    sync_numbering: Boolean(document.getElementById("wfmt-sync-num")?.checked ?? true),
+    clear_heading_indent: true,
+    body: {
+      enabled: bodyEnabled,
+      cn_font: document.getElementById("wfmt-body-cn")?.value?.trim() || presetObj.body.cn,
+      en_font: document.getElementById("wfmt-body-en")?.value?.trim() || presetObj.body.en,
+      size_pt: parseFloat(document.getElementById("wfmt-body-size")?.value || presetObj.body.size),
+      bold: false,
+      italic: false,
+      color: document.getElementById("wfmt-body-color")?.value || presetObj.body.color,
+      align: "both",
+      first_line_chars: safeIndent,
+      line_rule: bodyLineCfg.line_rule,
+      line_value: bodyLineCfg.line_value,
+      space_before: 0,
+      space_after: Number(presetObj.body.spaceAfter || 0),
+    },
+    tables: {
+      enabled: Boolean(document.getElementById("wfmt-format-tables")?.checked),
+      cn_font: document.getElementById("wfmt-tbl-cn")?.value?.trim() || presetObj.table.cn,
+      en_font: document.getElementById("wfmt-tbl-en")?.value?.trim() || presetObj.table.en,
+      size_pt: parseFloat(document.getElementById("wfmt-tbl-size")?.value || presetObj.table.size),
+      color: document.getElementById("wfmt-tbl-color")?.value || presetObj.table.color,
+      bold_header: Boolean(document.getElementById("wfmt-tbl-bold-hdr")?.checked ?? true),
+    },
+  };
+}
+
+function validateWordFormatCustomConfig(fromPipeline = false) {
+  const cfg = collectWordFormatConfig();
+  const anyH = Object.values(cfg.headings || {}).some((h) => h && h.enabled);
+  if (!anyH && !cfg.body.enabled && !cfg.tables.enabled) {
+    showToast(
+      fromPipeline
+        ? "「Word 排版规整」面板未启用任何标题或正文/表格规整，请前往勾选或改选内置预设"
+        : "请至少启用 1 个标题级别，或勾选「同时规整正文 / 表格」",
+      "warning"
+    );
+    return false;
+  }
+  if (cfg.body.enabled) {
+    const ind = parseFloat(document.getElementById("wfmt-body-indent")?.value || "");
+    if (!Number.isFinite(ind) || ind < 0 || ind > 10) {
+      showToast(
+        fromPipeline
+          ? "「Word 排版规整」面板中的正文首行缩进字符数必须在 0 ~ 10 之间"
+          : "正文首行缩进字符数必须在 0 ~ 10 之间",
+        "warning"
+      );
+      return false;
+    }
+  }
+  return true;
+}
+
+async function previewWordFormat(btnElement) {
+  const pathVal = document.getElementById("wfmt-path")?.value?.trim() || "";
+  if (!pathVal) {
+    showToast("请先选择要预览的 Word 文档或文件夹", "warning");
+    return;
+  }
+  const detectFake = Boolean(document.getElementById("wfmt-detect-fake")?.checked);
+  const box = document.getElementById("wfmt-preview-box");
+  const summaryEl = document.getElementById("wfmt-preview-summary");
+  const listEl = document.getElementById("wfmt-preview-list");
+  if (!box || !summaryEl || !listEl) return;
+
+  const token = ++wfmtPreviewToken;
+  const origText = btnElement ? btnElement.textContent : "";
+  if (btnElement) {
+    btnElement.disabled = true;
+    btnElement.textContent = "扫描中...";
+  }
+  try {
+    const res = await invoke("preview_word_format", pathVal, detectFake);
+    if (token !== wfmtPreviewToken) return;
+    if (!res || res.status !== "success" || !res.data) {
+      showToast(res?.msg || "标题扫描失败", "warning");
+      return;
+    }
+    const d = res.data;
+    box.classList.add("visible");
+    listEl.textContent = "";
+    if (d.legacy_doc) {
+      summaryEl.textContent = res.msg || "旧版 .doc 暂不支持免 COM 预览";
+      return;
+    }
+    const counts = d.counts || {};
+    const statParts = [];
+    for (let i = 1; i <= 6; i += 1) {
+      const c = Number(counts[String(i)] || 0);
+      if (c > 0) statParts.push(`H${i}: ${c}`);
+    }
+    const prefix = d.doc_count > 1 ? `首份样例 ${d.file_name}（共 ${d.doc_count} 份）` : d.file_name;
+    summaryEl.textContent = `${prefix} · 标题 ${d.total_headings || 0} 处${statParts.length ? "（" + statParts.join(" / ") + "）" : ""} · 正文 ${d.body_paras || 0} 段 · 表格 ${d.table_count || 0} 个`;
+
+    const samples = Array.isArray(d.samples) ? d.samples : [];
+    if (samples.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "wfmt-preview-item";
+      empty.textContent = detectFake
+        ? "未识别到多级标题（可勾选「同时规整正文样式」直接统一正文）"
+        : "未检测到正式 Word 大纲标题（若为手打编号标题，请勾选下方「识别手打编号假标题并补大纲」后重新扫描）";
+      listEl.appendChild(empty);
+    } else {
+      samples.forEach((s) => {
+        const row = document.createElement("div");
+        row.className = "wfmt-preview-item";
+        const badge = document.createElement("span");
+        badge.className = "wfmt-lvl-badge";
+        badge.textContent = `H${s.level}`;
+        row.appendChild(badge);
+        if (s.is_fake) {
+          const fb = document.createElement("span");
+          fb.className = "wfmt-fake-badge";
+          fb.textContent = "假标题";
+          row.appendChild(fb);
+        }
+        const txt = document.createElement("span");
+        txt.textContent = String(s.text || "");
+        row.appendChild(txt);
+        listEl.appendChild(row);
+      });
+    }
+  } catch (err) {
+    if (token !== wfmtPreviewToken) return;
+    console.error(err);
+    showToast("扫描 Word 标题结构失败", "error");
+  } finally {
+    if (btnElement) {
+      btnElement.disabled = false;
+      btnElement.textContent = origText;
+    }
+  }
 }
 
 function applyPipelinePreset(presetId) {
@@ -1740,8 +2342,9 @@ function showSmartDropRecommendations(paths, info) {
         { label: "发票自动提取", view: "inv", single: true },
       ];
     } else if (info.word_count > 0 && info.pdf_count === 0) {
-      descEl.textContent = "目录内主要为 Word 文档，推荐批量合并、导出 PDF 或清理空白页";
+      descEl.textContent = "目录内主要为 Word 文档，推荐批量排版规整、合并、导出 PDF 或走归档流水线";
       recommendations = [
+        { label: "Word 排版规整", view: "wfmt", single: true },
         { label: "Office 转 PDF", view: "w2p", single: true },
         { label: "Word 批量合并", view: "wmerge", single: true },
         { label: "标书装订流水线", view: "pipeline", queue: true, isFolder: true, preset: "tender_delivery" },
@@ -1820,13 +2423,22 @@ function showSmartDropRecommendations(paths, info) {
         { label: "PDF 提取 Word", view: "p2w", single: true },
       ];
     }
-  } else if (officeExtRe.test(lower)) {
-    titleEl.textContent = `已识别 Office 文档：${baseFirst}`;
-    descEl.textContent = "可直接原生导出 PDF、走 Word 固化归档流水线或清理空白页";
+  } else if (/\.(docx|doc)$/i.test(lower)) {
+    titleEl.textContent = `已识别 Word 文档：${baseFirst}`;
+    descEl.textContent = "可先做 Word 多级标题批量排版，或直接走 Word 固化归档流水线 / 导出 PDF";
     recommendations = [
       { label: "Word 固化归档流 (转图+OCR+瘦身)", view: "pipeline", queue: true, preset: "word_raster_ocr" },
+      { label: "Word 排版规整", view: "wfmt", single: true },
       { label: "Office 转 PDF", view: "w2p", single: true },
       { label: "空白页智能清理", view: "rmblank", single: true },
+    ];
+  } else if (/\.(xlsx|xls)$/i.test(lower)) {
+    titleEl.textContent = `已识别 Excel 文档：${baseFirst}`;
+    descEl.textContent = "可直接导出为 PDF、进入差异比对或送入自动化流水线";
+    recommendations = [
+      { label: "Office 转 PDF", view: "w2p", single: true },
+      { label: "文档差异比对", view: "diff", single: true },
+      { label: "自动化流水线", view: "pipeline", queue: true },
     ];
   } else if (imgExtRe.test(lower)) {
     titleEl.textContent = `已识别图片：${baseFirst}`;
@@ -2286,6 +2898,9 @@ async function execTask(type, btnElement) {
       return;
     }
   }
+  if (type === "wfmt") {
+    if (!validateWordFormatCustomConfig(false)) return;
+  }
   if (type === "pipeline") {
     if (fileQueues.pipeline.length === 0) {
       showToast("请先向流水线队列添加待处理的文档", "warning");
@@ -2294,6 +2909,12 @@ async function execTask(type, btnElement) {
     if (pipelineActiveSteps.size === 0) {
       showToast("请至少启用 1 个流水线执行步骤", "warning");
       return;
+    }
+    if (
+      pipelineActiveSteps.has("wordformat") &&
+      (document.getElementById("pipe-wfmt-preset")?.value || "custom") === "custom"
+    ) {
+      if (!validateWordFormatCustomConfig(true)) return;
     }
     if (pipelineActiveSteps.has("compress")) {
       const mb = parseFloat(document.getElementById("pipe-comp-mb")?.value || "");
@@ -2468,12 +3089,18 @@ async function execTask(type, btnElement) {
         if (ta) ta.value = res.data.preview_text;
         if (box) box.classList.add("visible");
       }
+    } else if (type === "wfmt") {
+      res = await invoke(
+        "run_word_format",
+        document.getElementById("wfmt-path").value,
+        collectWordFormatConfig()
+      );
     } else if (type === "pipeline") {
       const orderedSteps = PIPELINE_STEP_ORDER.filter((s) => pipelineActiveSteps.has(s));
       const compMb = parseFloat(document.getElementById("pipe-comp-mb")?.value || "20");
       const p2iEdge = parseInt(document.getElementById("pipe-p2i-edge")?.value || "2048", 10);
       const p2iQ = parseInt(document.getElementById("pipe-p2i-q")?.value || "90", 10);
-      res = await invoke("run_pipeline", fileQueues.pipeline, orderedSteps, {
+      const pipeOpts = {
         comp_size: Number.isFinite(compMb) && compMb > 0 ? compMb : 20,
         comp_unit: "MB",
         comp_smart: true,
@@ -2483,7 +3110,18 @@ async function execTask(type, btnElement) {
         merge_name: document.getElementById("pipe-merge-name")?.value || "流水线合并.pdf",
         wm_mode: "pagenum",
         wm_add_page_num: true,
-      });
+      };
+      if (pipelineActiveSteps.has("wordformat")) {
+        const wfPreset = document.getElementById("pipe-wfmt-preset")?.value || "custom";
+        if (wfPreset === "custom") {
+          pipeOpts.word_format_config = collectWordFormatConfig();
+        } else {
+          pipeOpts.wfmt_preset = wfPreset;
+          pipeOpts.wfmt_format_body = Boolean(document.getElementById("pipe-wfmt-body")?.checked);
+          pipeOpts.wfmt_detect_fake = Boolean(document.getElementById("pipe-wfmt-fake")?.checked);
+        }
+      }
+      res = await invoke("run_pipeline", fileQueues.pipeline, orderedSteps, pipeOpts);
     } else if (type === "i2p") {
       res = await invoke("run_img2pdf", document.getElementById("i2p-path").value, true, true);
     } else if (type === "w2p") {
@@ -2590,6 +3228,9 @@ document.addEventListener("DOMContentLoaded", () => {
   PERSISTED_FIELD_IDS.forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
+      if (id === "wfmt-body-cn" || id === "wfmt-body-en" || id === "wfmt-tbl-cn" || id === "wfmt-tbl-en") {
+        el.addEventListener("change", normalizeWfmtFontFields);
+      }
       el.addEventListener("change", savePreferences);
     }
   });
@@ -2603,6 +3244,9 @@ document.addEventListener("DOMContentLoaded", () => {
   syncPdfReplaceUI();
   syncOcrUI();
   syncWatermarkUI();
+  loadWfmtHeadingsState();
+  renderWordFormatHeadingRows();
+  syncWordFormatUI();
   syncPipelineUI();
   renderFileQueue("pdfmerge");
   renderFileQueue("pipeline");
