@@ -1162,7 +1162,8 @@ body.theme-light .dropzone-picker:focus-within {
   border-color: var(--accent);
 }
 
-.input-group select option {
+.input-group select option,
+.input-group select optgroup {
   background: var(--surface-solid);
   color: var(--text-strong);
 }
@@ -1667,10 +1668,15 @@ button svg.btn-svg {
   white-space: nowrap;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--text-strong);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* ==================== Result Banner ==================== */
@@ -2426,41 +2432,137 @@ body.theme-light .file-queue-box {
 }
 
 /* ==================== Word 排版规整面板 ==================== */
-.wfmt-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.wfmt-preset-card {
-  text-align: left;
-  padding: 10px 13px;
+.wfmt-toolbar-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
   border-radius: 11px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  color: var(--text);
+}
+
+.wfmt-toolbar-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-height: 60px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.wfmt-preset-card:hover,
-.wfmt-preset-card.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.wfmt-preset-card strong {
-  font-size: 0.84rem;
+.wfmt-toolbar-label {
+  width: 72px;
+  flex-shrink: 0;
+  font-size: 0.79rem;
+  font-weight: 650;
   color: var(--text-strong);
 }
 
-.wfmt-preset-card small {
+.wfmt-toolbar-row select {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+  font-family: var(--font-sans);
+  min-width: 152px;
+  max-width: 240px;
+  flex: 0 1 auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-strong);
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.wfmt-toolbar-row select:hover,
+.wfmt-toolbar-row select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.wfmt-toolbar-row select#wfmt-scheme-select {
+  min-width: 220px;
+  max-width: 320px;
+}
+
+.wfmt-tool-btn {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 0.77rem;
+  border-radius: 8px;
+}
+
+.wfmt-font-count-badge {
+  margin-left: auto;
   font-size: 0.72rem;
   color: var(--muted);
-  line-height: 1.38;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.wfmt-input-modal {
+  width: min(440px, 90vw);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md), 0 0 36px rgba(14, 165, 233, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: viewIn 0.16s ease forwards;
+}
+
+.wfmt-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-strong);
+  font-size: 0.9rem;
+}
+
+.wfmt-modal-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wfmt-modal-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.wfmt-modal-body input[type="text"] {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-strong);
+  font-size: 0.84rem;
+  outline: none;
+}
+
+.wfmt-modal-body input[type="text"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.wfmt-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
 }
 
 .wfmt-matrix-wrap {
@@ -2526,7 +2628,10 @@ body.theme-light .file-queue-box {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.wfmt-matrix-table select option {
+.wfmt-matrix-table select option,
+.wfmt-matrix-table select optgroup,
+.wfmt-toolbar-row select option,
+.wfmt-toolbar-row select optgroup {
   background: var(--surface-solid);
   color: var(--text-strong);
 }
@@ -2897,6 +3002,6 @@ button.tender-pill {
   .nav-item { white-space: nowrap; flex-shrink: 0; }
   .checkbox-row { padding-left: 0; }
   .path-meta, .dropzone-picker .path-meta { margin-left: 0; max-width: 100%; }
-  .quick-tool-grid, .runtime-grid, .dashboard-grid, .pipeline-preset-grid, .wfmt-preset-grid { grid-template-columns: 1fr; }
+  .quick-tool-grid, .runtime-grid, .dashboard-grid, .pipeline-preset-grid { grid-template-columns: 1fr; }
   .input-group label:not(.checkbox-pill) { width: 100%; }
 }

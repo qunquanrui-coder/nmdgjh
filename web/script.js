@@ -99,10 +99,10 @@ const PERSISTED_FIELD_IDS = [
   "pipe-p2i-edge",
   "pipe-p2i-q",
   "pipe-wfmt-preset",
-  "pipe-wfmt-body",
-  "pipe-wfmt-fake",
   "pipe-wm-skip-pages",
   "pipe-wm-sync-panel",
+  "wfmt-batch-cn",
+  "wfmt-batch-en",
   "wfmt-line-preset",
   "wfmt-sync-num",
   "wfmt-detect-fake",
@@ -262,6 +262,8 @@ const PIPELINE_STEP_LABELS = {
 };
 
 const WFMT_SIZE_OPTIONS = [
+  { val: "42", label: "初号 (42pt)" },
+  { val: "36", label: "小初 (36pt)" },
   { val: "26", label: "一号 (26pt)" },
   { val: "24", label: "小一 (24pt)" },
   { val: "22", label: "二号 (22pt)" },
@@ -272,51 +274,76 @@ const WFMT_SIZE_OPTIONS = [
   { val: "12", label: "小四 (12pt)" },
   { val: "10.5", label: "五号 (10.5pt)" },
   { val: "9", label: "小五 (9pt)" },
+  { val: "7.5", label: "六号 (7.5pt)" },
+  { val: "5.5", label: "七号 (5.5pt)" },
 ];
 
-const WFMT_PRESETS = {
-  tender: {
-    linePreset: "multiple:1.5",
-    headings: {
-      1: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "16", bold: true, italic: false, color: "#000000", align: "left", space_before: 12, space_after: 6 },
-      2: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "14", bold: true, italic: false, color: "#000000", align: "left", space_before: 10, space_after: 4 },
-      3: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 6, space_after: 4 },
-      4: { enabled: true, cn_font: "楷体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 4, space_after: 2 },
-      5: { enabled: true, cn_font: "宋体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 2, space_after: 2 },
-      6: { enabled: true, cn_font: "宋体", en_font: "Times New Roman", size_pt: "12", bold: false, italic: false, color: "#000000", align: "left", space_before: 2, space_after: 2 },
-    },
-    body: { cn: "宋体", en: "Times New Roman", size: "12", color: "#000000", indent: 2, line: "multiple:1.5", spaceAfter: 0 },
-    table: { cn: "宋体", en: "Times New Roman", size: "10.5", color: "#000000", boldHeader: true },
+const WFMT_FALLBACK_CN_FONTS = [
+  "宋体",
+  "黑体",
+  "微软雅黑",
+  "仿宋",
+  "楷体",
+  "仿宋_GB2312",
+  "楷体_GB2312",
+  "等线",
+  "新宋体",
+  "方正小标宋简体",
+  "方正仿宋_GBK",
+  "方正黑体_GBK",
+  "方正楷体_GBK",
+  "华文中宋",
+  "华文宋体",
+  "华文仿宋",
+  "华文楷体",
+  "华文黑体",
+  "思源黑体 CN",
+  "思源宋体 CN",
+];
+
+const WFMT_FALLBACK_EN_FONTS = [
+  "Times New Roman",
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Segoe UI",
+  "Consolas",
+  "Helvetica",
+  "Verdana",
+  "Georgia",
+  "Tahoma",
+  "Courier New",
+  "SimSun",
+  "Microsoft YaHei",
+];
+
+const WFMT_DEFAULT_CONFIG = {
+  linePreset: "multiple:1.5",
+  headings: {
+    1: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "16", bold: true, italic: false, color: "#000000", align: "left", space_before: 12, space_after: 6 },
+    2: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "14", bold: true, italic: false, color: "#000000", align: "left", space_before: 10, space_after: 4 },
+    3: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 6, space_after: 4 },
+    4: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 4, space_after: 2 },
+    5: { enabled: true, cn_font: "宋体", en_font: "Times New Roman", size_pt: "12", bold: true, italic: false, color: "#000000", align: "left", space_before: 2, space_after: 2 },
+    6: { enabled: true, cn_font: "宋体", en_font: "Times New Roman", size_pt: "12", bold: false, italic: false, color: "#000000", align: "left", space_before: 2, space_after: 2 },
   },
-  gov: {
-    linePreset: "exact:28",
-    headings: {
-      1: { enabled: true, cn_font: "黑体", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
-      2: { enabled: true, cn_font: "楷体_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
-      3: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: true, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
-      4: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
-      5: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
-      6: { enabled: true, cn_font: "仿宋_GB2312", en_font: "Times New Roman", size_pt: "16", bold: false, italic: false, color: "#000000", align: "left", space_before: 0, space_after: 0 },
-    },
-    body: { cn: "仿宋_GB2312", en: "Times New Roman", size: "16", color: "#000000", indent: 2, line: "exact:28", spaceAfter: 0 },
-    table: { cn: "仿宋_GB2312", en: "Times New Roman", size: "12", color: "#000000", boldHeader: true },
-  },
-  report: {
-    linePreset: "multiple:1.35",
-    headings: {
-      1: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "18", bold: true, italic: false, color: "#1e293b", align: "left", space_before: 14, space_after: 6 },
-      2: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "14", bold: true, italic: false, color: "#1e293b", align: "left", space_before: 10, space_after: 4 },
-      3: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "12", bold: true, italic: false, color: "#334155", align: "left", space_before: 6, space_after: 3 },
-      4: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "10.5", bold: true, italic: false, color: "#334155", align: "left", space_before: 4, space_after: 2 },
-      5: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "10.5", bold: true, italic: false, color: "#334155", align: "left", space_before: 2, space_after: 2 },
-      6: { enabled: true, cn_font: "微软雅黑", en_font: "Arial", size_pt: "10.5", bold: false, italic: false, color: "#334155", align: "left", space_before: 2, space_after: 2 },
-    },
-    body: { cn: "微软雅黑", en: "Arial", size: "10.5", color: "#1f2937", indent: 0, line: "multiple:1.35", spaceAfter: 4 },
-    table: { cn: "微软雅黑", en: "Arial", size: "9", color: "#1f2937", boldHeader: true },
-  },
+  body: { cn: "宋体", en: "Times New Roman", size: "12", color: "#000000", indent: 2, line: "multiple:1.5", spaceAfter: 0 },
+  table: { cn: "宋体", en: "Times New Roman", size: "10.5", color: "#000000", boldHeader: true },
 };
-let activeWfmtPreset = "tender";
-let wfmtHeadingsState = JSON.parse(JSON.stringify(WFMT_PRESETS.tender.headings));
+
+let wfmtHeadingsState = JSON.parse(JSON.stringify(WFMT_DEFAULT_CONFIG.headings));
+let wfmtUserSchemes = [];
+let activeWfmtSchemeId = "";
+let wfmtFontCatalog = {
+  installedCn: [],
+  installedEn: [],
+  commonCn: [...WFMT_FALLBACK_CN_FONTS],
+  commonEn: [...WFMT_FALLBACK_EN_FONTS],
+};
+let wfmtCustomFonts = { cn: [], en: [] };
+let systemFontsLoaded = false;
+let systemFontsLoading = false;
+let wfmtInputModalCallback = null;
 const PIPELINE_PRESETS = {
   word_raster_ocr: ["word2pdf", "pdf2img", "img2pdf", "ocr", "compress"],
   scan_archive: ["pdfclean", "ocr", "compress"],
@@ -352,6 +379,7 @@ window.addEventListener(
       pyApiReadyResolve(window.pywebview.api);
     }
     refreshSystemStatus();
+    loadSystemFonts();
   },
   { once: true }
 );
@@ -652,6 +680,8 @@ async function refreshSystemStatus() {
     if (data.version) {
       const vEl = document.getElementById("app-version");
       if (vEl) vEl.textContent = `v${data.version}`;
+      const kEl = document.getElementById("hero-version-kicker");
+      if (kEl) kEl.textContent = `QUANMODOC WORKBENCH · v${data.version}`;
     }
     if (data.log_dir) {
       cachedLogDir = data.log_dir;
@@ -2116,20 +2146,302 @@ function syncPipelineUI() {
     const showWfmt = pipelineActiveSteps.has("wordformat");
     wfmtOpts.style.display = showWfmt ? "flex" : "none";
     const pPreset = document.getElementById("pipe-wfmt-preset")?.value || "custom";
-    const isCustom = pPreset === "custom";
-    const qFlags = document.getElementById("pipe-wfmt-quick-flags");
     const cHint = document.getElementById("pipe-wfmt-custom-hint");
-    if (qFlags) qFlags.style.display = isCustom ? "none" : "inline-flex";
-    if (cHint) cHint.style.display = isCustom ? "inline" : "none";
+    if (cHint) {
+      cHint.textContent = pPreset.startsWith("scheme:")
+        ? "将直接按所选自定义方案的标题/正文/表格/插图/页眉参数执行排版"
+        : "可在「Word 排版规整」页面自由下拉选字体或保存多个自定义方案后在此切换";
+    }
   }
 }
 
-// ---------- Word 多级标题与正文批量排版 UI ----------
+// ---------- Word 多级标题与正文批量排版 UI（自由下拉选字体 + 个人方案管理） ----------
+const WFMT_CUSTOM_SENTINEL = "__custom__";
+const WFMT_CUSTOM_SIZE_SENTINEL = "__custom_size__";
+const WFMT_ILLEGAL_FONT_RE = /[\x00-\x1f\x7f]/;
+
+function isValidFontName(raw) {
+  const s = String(raw || "").trim();
+  return Boolean(s && s !== WFMT_CUSTOM_SENTINEL && s.length <= 80 && !WFMT_ILLEGAL_FONT_RE.test(s));
+}
+
+function loadWfmtCustomFonts() {
+  try {
+    const raw = localStorage.getItem("qq_toolbox_wfmt_custom_fonts_v1");
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      wfmtCustomFonts.cn = Array.isArray(parsed.cn) ? parsed.cn.filter(isValidFontName).slice(0, 50) : [];
+      wfmtCustomFonts.en = Array.isArray(parsed.en) ? parsed.en.filter(isValidFontName).slice(0, 50) : [];
+    }
+  } catch (_) {}
+}
+
+function saveWfmtCustomFonts() {
+  try {
+    localStorage.setItem("qq_toolbox_wfmt_custom_fonts_v1", JSON.stringify(wfmtCustomFonts));
+  } catch (_) {}
+}
+
+function registerCustomFont(kind, name) {
+  const k = kind === "en" ? "en" : "cn";
+  const cleaned = String(name || "").trim();
+  if (!isValidFontName(cleaned)) return false;
+  const low = cleaned.toLowerCase();
+  const builtIn = k === "en"
+    ? [...wfmtFontCatalog.commonEn, ...wfmtFontCatalog.installedEn]
+    : [...wfmtFontCatalog.installedCn, ...wfmtFontCatalog.commonCn];
+  if (builtIn.some((x) => String(x || "").toLowerCase() === low)) {
+    return true;
+  }
+  const list = wfmtCustomFonts[k];
+  if (!list.some((x) => x.toLowerCase() === low)) {
+    list.unshift(cleaned);
+    if (list.length > 50) list.pop();
+    saveWfmtCustomFonts();
+  }
+  return true;
+}
+
+function openWfmtInputModal({ title, desc, placeholder, initialValue, onConfirm }) {
+  const backdrop = document.getElementById("wfmt-input-backdrop");
+  const titleEl = document.getElementById("wfmt-modal-title");
+  const descEl = document.getElementById("wfmt-modal-desc");
+  const inputEl = document.getElementById("wfmt-modal-input");
+  if (!backdrop || !inputEl) return;
+  if (titleEl) titleEl.textContent = title || "请输入";
+  if (descEl) {
+    descEl.textContent = desc || "";
+    descEl.style.display = desc ? "block" : "none";
+  }
+  inputEl.placeholder = placeholder || "";
+  inputEl.value = initialValue || "";
+  wfmtInputModalCallback = typeof onConfirm === "function" ? onConfirm : null;
+  backdrop.classList.add("visible");
+  setTimeout(() => {
+    inputEl.focus();
+    inputEl.select();
+  }, 10);
+}
+
+function closeWfmtInputModal() {
+  const backdrop = document.getElementById("wfmt-input-backdrop");
+  if (backdrop) backdrop.classList.remove("visible");
+  wfmtInputModalCallback = null;
+}
+
+function confirmWfmtInputModal() {
+  const inputEl = document.getElementById("wfmt-modal-input");
+  const val = inputEl ? inputEl.value.trim() : "";
+  const cb = wfmtInputModalCallback;
+  if (!cb) {
+    closeWfmtInputModal();
+    return;
+  }
+  const keepOpen = cb(val) === false;
+  if (!keepOpen) {
+    closeWfmtInputModal();
+  } else if (inputEl) {
+    inputEl.focus();
+  }
+}
+
+function populateFontSelect(selectEl, kind, desiredValue) {
+  if (!selectEl) return;
+  const isEn = kind === "en";
+  const fallback = isEn ? "Times New Roman" : "黑体";
+  const targetVal = isValidFontName(desiredValue) ? String(desiredValue).trim() : fallback;
+  const seen = new Set();
+
+  const appendGroup = (label, items) => {
+    const unique = [];
+    (items || []).forEach((item) => {
+      const f = String(item || "").trim();
+      if (!isValidFontName(f)) return;
+      const key = f.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      unique.push(f);
+    });
+    if (unique.length === 0) return;
+    const og = document.createElement("optgroup");
+    og.label = label;
+    unique.forEach((f) => {
+      const opt = document.createElement("option");
+      opt.value = f;
+      opt.textContent = f;
+      og.appendChild(opt);
+    });
+    selectEl.appendChild(og);
+  };
+
+  selectEl.textContent = "";
+  if (isEn) {
+    appendGroup("常用西文 / 数字字体", wfmtFontCatalog.commonEn);
+    if (wfmtFontCatalog.installedEn.length > 0) {
+      appendGroup("本机已安装其他字体", wfmtFontCatalog.installedEn);
+    }
+    appendGroup("我添加的字体", wfmtCustomFonts.en);
+  } else {
+    if (wfmtFontCatalog.installedCn.length > 0) {
+      appendGroup("本机已安装中文字体", wfmtFontCatalog.installedCn);
+    }
+    appendGroup("常用办公 / 公文字体", wfmtFontCatalog.commonCn);
+    appendGroup("我添加的字体", wfmtCustomFonts.cn);
+  }
+
+  // 若当前值尚未在系统字体或常用列表中，单独补项以防刷新时丢失已选字体
+  if (!seen.has(targetVal.toLowerCase())) {
+    const ogCur = document.createElement("optgroup");
+    ogCur.label = "当前已选";
+    const optCur = document.createElement("option");
+    optCur.value = targetVal;
+    optCur.textContent = targetVal;
+    ogCur.appendChild(optCur);
+    selectEl.insertBefore(ogCur, selectEl.firstChild);
+  }
+
+  const ogCustom = document.createElement("optgroup");
+  ogCustom.label = "其他字体";
+  const optCustom = document.createElement("option");
+  optCustom.value = WFMT_CUSTOM_SENTINEL;
+  optCustom.textContent = "＋ 手动输入其他字体...";
+  ogCustom.appendChild(optCustom);
+  selectEl.appendChild(ogCustom);
+
+  // 忽略大小写回匹配真实 option value
+  const matchedOpt = Array.from(selectEl.options).find(
+    (o) => o.value !== WFMT_CUSTOM_SENTINEL && o.value.toLowerCase() === targetVal.toLowerCase()
+  );
+  selectEl.value = matchedOpt ? matchedOpt.value : targetVal;
+  selectEl.dataset.prevValue = selectEl.value;
+}
+
+function handleFontSelectChange(selectEl, kind, onApplied) {
+  if (!selectEl) return;
+  const fallback = kind === "en" ? "Times New Roman" : "黑体";
+  const prev = isValidFontName(selectEl.dataset.prevValue) ? selectEl.dataset.prevValue : fallback;
+  if (selectEl.value === WFMT_CUSTOM_SENTINEL) {
+    selectEl.value = prev;
+    openWfmtInputModal({
+      title: kind === "en" ? "手动输入西文 / 数字字体名" : "手动输入中文字体名",
+      desc: "输入 Word 可识别的字体名称（如：方正小标宋简体、思源黑体 CN、Calibri），确认后会自动加入下拉列表。",
+      placeholder: kind === "en" ? "例如：Calibri / Garamond" : "例如：方正小标宋简体 / 仿宋_GB2312",
+      initialValue: "",
+      onConfirm: (val) => {
+        if (!isValidFontName(val)) {
+          showToast("请输入有效的字体名称（不可包含控制字符）", "warning");
+          return false;
+        }
+        registerCustomFont(kind, val);
+        // 先在当前下拉框解析规范大小写值，再回调写入状态（例如 H1~H6 wfmtHeadingsState），最后统一刷新全页面下拉框
+        populateFontSelect(selectEl, kind, val);
+        const resolved = selectEl.value;
+        selectEl.dataset.prevValue = resolved;
+        if (typeof onApplied === "function") onApplied(resolved);
+        refreshAllWfmtFontSelects();
+        showToast(`已添加并选用字体：${resolved}`, "info");
+        return true;
+      },
+    });
+    return;
+  }
+  const chosen = isValidFontName(selectEl.value) ? selectEl.value : prev;
+  selectEl.dataset.prevValue = chosen;
+  if (typeof onApplied === "function") onApplied(chosen);
+}
+
+function refreshAllWfmtFontSelects() {
+  const staticPairs = [
+    ["wfmt-batch-cn", "cn", "黑体"],
+    ["wfmt-batch-en", "en", "Times New Roman"],
+    ["wfmt-body-cn", "cn", WFMT_DEFAULT_CONFIG.body.cn],
+    ["wfmt-body-en", "en", WFMT_DEFAULT_CONFIG.body.en],
+    ["wfmt-tbl-cn", "cn", WFMT_DEFAULT_CONFIG.table.cn],
+    ["wfmt-tbl-en", "en", WFMT_DEFAULT_CONFIG.table.en],
+  ];
+  staticPairs.forEach(([id, kind, fallback]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const cur = isValidFontName(el.value) ? el.value : (isValidFontName(el.dataset.prevValue) ? el.dataset.prevValue : fallback);
+    populateFontSelect(el, kind, cur);
+  });
+  renderWordFormatHeadingRows();
+}
+
+async function loadSystemFonts() {
+  if (systemFontsLoaded || systemFontsLoading || !window.pywebview || !window.pywebview.api) return;
+  systemFontsLoading = true;
+  try {
+    const res = await invoke("get_system_fonts");
+    const data = res && res.data ? res.data : null;
+    if (!data) return;
+    systemFontsLoaded = true;
+    wfmtFontCatalog = {
+      installedCn: Array.isArray(data.installed_cn) ? data.installed_cn : [],
+      installedEn: Array.isArray(data.installed_en) ? data.installed_en : [],
+      commonCn: Array.isArray(data.common_cn) && data.common_cn.length ? data.common_cn : [...WFMT_FALLBACK_CN_FONTS],
+      commonEn: Array.isArray(data.common_en) && data.common_en.length ? data.common_en : [...WFMT_FALLBACK_EN_FONTS],
+    };
+    const badge = document.getElementById("wfmt-font-count-badge");
+    if (badge) {
+      if (wfmtFontCatalog.installedCn.length > 0 || wfmtFontCatalog.installedEn.length > 0) {
+        badge.textContent = `本机已装 中文 ${wfmtFontCatalog.installedCn.length} 款 · 西文 ${wfmtFontCatalog.installedEn.length} 款`;
+      } else {
+        badge.textContent = "内置常用字体";
+      }
+    }
+    refreshAllWfmtFontSelects();
+  } catch (err) {
+    console.warn("Failed to load system fonts:", err);
+  } finally {
+    systemFontsLoading = false;
+  }
+}
+
+function applyBatchWfmtFonts(includeBodyAndTable) {
+  const cnEl = document.getElementById("wfmt-batch-cn");
+  const enEl = document.getElementById("wfmt-batch-en");
+  const cnFont = cnEl && isValidFontName(cnEl.value) ? cnEl.value : "";
+  const enFont = enEl && isValidFontName(enEl.value) ? enEl.value : "";
+  if (!cnFont && !enFont) {
+    showToast("请先在上方下拉框选择要批量应用的中文字体或西文字体", "warning");
+    return;
+  }
+  for (let lvl = 1; lvl <= 6; lvl += 1) {
+    if (!wfmtHeadingsState[lvl]) {
+      wfmtHeadingsState[lvl] = JSON.parse(JSON.stringify(WFMT_DEFAULT_CONFIG.headings[lvl]));
+    }
+    if (cnFont) wfmtHeadingsState[lvl].cn_font = cnFont;
+    if (enFont) wfmtHeadingsState[lvl].en_font = enFont;
+  }
+  if (includeBodyAndTable) {
+    if (cnFont) {
+      populateFontSelect(document.getElementById("wfmt-body-cn"), "cn", cnFont);
+      populateFontSelect(document.getElementById("wfmt-tbl-cn"), "cn", cnFont);
+    }
+    if (enFont) {
+      populateFontSelect(document.getElementById("wfmt-body-en"), "en", enFont);
+      populateFontSelect(document.getElementById("wfmt-tbl-en"), "en", enFont);
+    }
+  }
+  renderWordFormatHeadingRows();
+  saveWfmtHeadingsState();
+  savePreferences();
+  const label = [cnFont, enFont].filter(Boolean).join(" + ");
+  showToast(
+    includeBodyAndTable
+      ? `已将「${label}」同步应用到标题 1~6、正文与表格`
+      : `已将「${label}」批量应用到全部标题 1~6`,
+    "success"
+  );
+}
+
 function saveWfmtHeadingsState() {
   try {
     localStorage.setItem(
       "qq_toolbox_wfmt_headings_v1",
-      JSON.stringify({ preset: activeWfmtPreset, headings: wfmtHeadingsState })
+      JSON.stringify({ schemeId: activeWfmtSchemeId, headings: wfmtHeadingsState })
     );
   } catch (_) {}
 }
@@ -2137,10 +2449,10 @@ function saveWfmtHeadingsState() {
 const WFMT_VALID_ALIGNS = new Set(["left", "center", "right", "keep"]);
 
 function sanitizeWfmtHeadingRule(lvl, item, fallbackRule) {
-  const base = fallbackRule || WFMT_PRESETS.tender.headings[lvl];
+  const base = fallbackRule || WFMT_DEFAULT_CONFIG.headings[lvl];
   const src = item && typeof item === "object" ? item : {};
-  const cn = typeof src.cn_font === "string" && src.cn_font.trim() ? src.cn_font.trim() : base.cn_font;
-  const en = typeof src.en_font === "string" && src.en_font.trim() ? src.en_font.trim() : base.en_font;
+  const cn = isValidFontName(src.cn_font) ? String(src.cn_font).trim() : base.cn_font;
+  const en = isValidFontName(src.en_font) ? String(src.en_font).trim() : base.en_font;
   const rawSz = parseFloat(src.size_pt);
   const sz = Number.isFinite(rawSz) && rawSz >= 5 && rawSz <= 96 ? String(Number(rawSz.toFixed(2))) : String(base.size_pt);
   const col = typeof src.color === "string" && /^#[0-9a-fA-F]{6}$/.test(src.color.trim()) ? src.color.trim() : base.color;
@@ -2169,19 +2481,273 @@ function loadWfmtHeadingsState() {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
-      if (parsed.preset && WFMT_PRESETS[parsed.preset]) {
-        activeWfmtPreset = parsed.preset;
+      if (typeof parsed.schemeId === "string") {
+        activeWfmtSchemeId = parsed.schemeId;
       }
-      const presetHeadings = (WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender).headings;
-      wfmtHeadingsState = JSON.parse(JSON.stringify(presetHeadings));
+      const baseHeadings = WFMT_DEFAULT_CONFIG.headings;
+      wfmtHeadingsState = JSON.parse(JSON.stringify(baseHeadings));
       if (parsed.headings && typeof parsed.headings === "object") {
         for (let lvl = 1; lvl <= 6; lvl += 1) {
           const item = parsed.headings[lvl] || parsed.headings[String(lvl)];
-          wfmtHeadingsState[lvl] = sanitizeWfmtHeadingRule(lvl, item, presetHeadings[lvl]);
+          wfmtHeadingsState[lvl] = sanitizeWfmtHeadingRule(lvl, item, baseHeadings[lvl]);
         }
       }
     }
   } catch (_) {}
+}
+
+function loadWfmtUserSchemes() {
+  try {
+    const raw = localStorage.getItem("qq_toolbox_wfmt_schemes_v1");
+    if (!raw) {
+      wfmtUserSchemes = [];
+      return;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      wfmtUserSchemes = [];
+      return;
+    }
+    wfmtUserSchemes = parsed
+      .filter((s) => s && typeof s === "object" && typeof s.id === "string" && typeof s.name === "string" && s.name.trim() && s.config && typeof s.config === "object")
+      .slice(0, 30);
+  } catch (_) {
+    wfmtUserSchemes = [];
+  }
+}
+
+function saveWfmtUserSchemes() {
+  try {
+    localStorage.setItem("qq_toolbox_wfmt_schemes_v1", JSON.stringify(wfmtUserSchemes));
+  } catch (_) {}
+}
+
+function renderWfmtSchemeSelects() {
+  const schemeSel = document.getElementById("wfmt-scheme-select");
+  const delBtn = document.getElementById("wfmt-del-scheme-btn");
+  if (schemeSel) {
+    const hasActive = wfmtUserSchemes.some((s) => s.id === activeWfmtSchemeId);
+    if (!hasActive) activeWfmtSchemeId = "";
+    schemeSel.textContent = "";
+    const defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = "自由自定义（自动记忆当前配置）";
+    schemeSel.appendChild(defOpt);
+    if (wfmtUserSchemes.length > 0) {
+      const og = document.createElement("optgroup");
+      og.label = "我保存的方案";
+      wfmtUserSchemes.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.name;
+        og.appendChild(opt);
+      });
+      schemeSel.appendChild(og);
+    }
+    schemeSel.value = activeWfmtSchemeId;
+  }
+  if (delBtn) {
+    delBtn.disabled = !activeWfmtSchemeId;
+  }
+
+  const pipeSel = document.getElementById("pipe-wfmt-preset");
+  if (pipeSel) {
+    const prev = pipeSel.value || "custom";
+    pipeSel.textContent = "";
+    const curOpt = document.createElement("option");
+    curOpt.value = "custom";
+    curOpt.textContent = "同步「Word 排版规整」面板当前配置（推荐）";
+    pipeSel.appendChild(curOpt);
+    if (wfmtUserSchemes.length > 0) {
+      const og = document.createElement("optgroup");
+      og.label = "我保存的排版方案";
+      wfmtUserSchemes.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = `scheme:${s.id}`;
+        opt.textContent = `方案：${s.name}`;
+        og.appendChild(opt);
+      });
+      pipeSel.appendChild(og);
+    }
+    const stillValid = Array.from(pipeSel.options).some((o) => o.value === prev);
+    pipeSel.value = stillValid ? prev : "custom";
+  }
+}
+
+function openWfmtSaveSchemeModal() {
+  const currentScheme = wfmtUserSchemes.find((s) => s.id === activeWfmtSchemeId);
+  openWfmtInputModal({
+    title: "保存当前配置为个人排版方案",
+    desc: "将当前标题 1~6、正文、表格、插图与页眉页码全部设置保存下来，下次可直接下拉切换（同名将覆盖更新）。",
+    placeholder: "例如：某省招投标技术标 / 内部汇报格式",
+    initialValue: currentScheme ? currentScheme.name : "",
+    onConfirm: (rawName) => {
+      const name = String(rawName || "").trim();
+      if (!name || name.length > 40 || WFMT_ILLEGAL_FONT_RE.test(name)) {
+        showToast("请输入 1 ~ 40 字的有效方案名称", "warning");
+        return false;
+      }
+      const snapshot = collectWordFormatConfig();
+      const existing = wfmtUserSchemes.find((s) => s.name === name);
+      if (existing) {
+        existing.config = snapshot;
+        existing.updatedAt = Date.now();
+        activeWfmtSchemeId = existing.id;
+      } else {
+        if (wfmtUserSchemes.length >= 30) {
+          showToast("最多支持保存 30 个自定义方案，请先删除不再使用的旧方案", "warning");
+          return false;
+        }
+        const id = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        wfmtUserSchemes.unshift({ id, name, config: snapshot, updatedAt: Date.now() });
+        activeWfmtSchemeId = id;
+      }
+      saveWfmtUserSchemes();
+      saveWfmtHeadingsState();
+      renderWfmtSchemeSelects();
+      showToast(`已保存排版方案：「${name}」`, "success");
+      return true;
+    },
+  });
+}
+
+function formatLinePresetKey(rule, value) {
+  const r = String(rule || "multiple");
+  const v = Number(value);
+  if (r === "keep") return "keep:0";
+  if (r === "exact") return `exact:${Number.isFinite(v) ? v : 28}`;
+  if (r === "multiple" && Number.isFinite(v) && Math.abs(v - 1.0) < 1e-6) return "multiple:1.0";
+  return `${r}:${Number.isFinite(v) ? v : 1.5}`;
+}
+
+function applyWordFormatConfigObject(cfg, shouldSave = true) {
+  if (!cfg || typeof cfg !== "object") return;
+  const baseH = WFMT_DEFAULT_CONFIG.headings;
+  for (let lvl = 1; lvl <= 6; lvl += 1) {
+    const item = cfg.headings ? (cfg.headings[lvl] || cfg.headings[String(lvl)]) : null;
+    wfmtHeadingsState[lvl] = sanitizeWfmtHeadingRule(lvl, item, baseH[lvl]);
+  }
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el || v === undefined || v === null) return;
+    const s = String(v);
+    if (el.tagName === "SELECT") {
+      if (Array.from(el.options).some((o) => o.value === s)) el.value = s;
+    } else {
+      el.value = s;
+    }
+  };
+  const setChk = (id, v) => {
+    const el = document.getElementById(id);
+    if (el && typeof v === "boolean") el.checked = v;
+  };
+  const lineKey = cfg.line_rule ? formatLinePresetKey(cfg.line_rule, cfg.line_value ?? 1.5) : WFMT_DEFAULT_CONFIG.linePreset;
+  setVal("wfmt-line-preset", lineKey);
+  setChk("wfmt-sync-num", cfg.sync_numbering !== undefined ? Boolean(cfg.sync_numbering) : true);
+  setChk("wfmt-detect-fake", Boolean(cfg.detect_fake_headings));
+  setChk("wfmt-update-fields", Boolean(cfg.update_fields));
+
+  if (cfg.body && typeof cfg.body === "object") {
+    setChk("wfmt-format-body", Boolean(cfg.body.enabled));
+    populateFontSelect(document.getElementById("wfmt-body-cn"), "cn", cfg.body.cn_font || WFMT_DEFAULT_CONFIG.body.cn);
+    populateFontSelect(document.getElementById("wfmt-body-en"), "en", cfg.body.en_font || WFMT_DEFAULT_CONFIG.body.en);
+    setVal("wfmt-body-size", cfg.body.size_pt ?? WFMT_DEFAULT_CONFIG.body.size);
+    setVal("wfmt-body-color", cfg.body.color || WFMT_DEFAULT_CONFIG.body.color);
+    setVal("wfmt-body-indent", cfg.body.first_line_chars ?? WFMT_DEFAULT_CONFIG.body.indent);
+    const bLine = cfg.body.line_rule ? formatLinePresetKey(cfg.body.line_rule, cfg.body.line_value ?? 1.5) : WFMT_DEFAULT_CONFIG.body.line;
+    setVal("wfmt-body-line", bLine);
+  }
+  if (cfg.tables && typeof cfg.tables === "object") {
+    setChk("wfmt-format-tables", Boolean(cfg.tables.enabled));
+    populateFontSelect(document.getElementById("wfmt-tbl-cn"), "cn", cfg.tables.cn_font || WFMT_DEFAULT_CONFIG.table.cn);
+    populateFontSelect(document.getElementById("wfmt-tbl-en"), "en", cfg.tables.en_font || WFMT_DEFAULT_CONFIG.table.en);
+    setVal("wfmt-tbl-size", cfg.tables.size_pt ?? WFMT_DEFAULT_CONFIG.table.size);
+    setVal("wfmt-tbl-color", cfg.tables.color || WFMT_DEFAULT_CONFIG.table.color);
+    setChk("wfmt-tbl-bold-hdr", cfg.tables.bold_header !== undefined ? Boolean(cfg.tables.bold_header) : true);
+    setChk("wfmt-tbl-repeat-hdr", cfg.tables.repeat_header !== undefined ? Boolean(cfg.tables.repeat_header) : true);
+    setChk("wfmt-tbl-cant-split", cfg.tables.prevent_row_split !== undefined ? Boolean(cfg.tables.prevent_row_split) : true);
+    setChk("wfmt-tbl-autofit", cfg.tables.autofit_width !== undefined ? Boolean(cfg.tables.autofit_width) : true);
+  }
+  if (cfg.images && typeof cfg.images === "object") {
+    setChk("wfmt-format-images", Boolean(cfg.images.enabled));
+    setVal("wfmt-img-pct", cfg.images.max_width_pct ?? 88);
+    setVal("wfmt-img-mode", cfg.images.scale_mode || "shrink_only");
+    setChk("wfmt-img-center", cfg.images.center_align !== undefined ? Boolean(cfg.images.center_align) : true);
+  }
+  if (cfg.header_footer && typeof cfg.header_footer === "object") {
+    setChk("wfmt-format-hf", Boolean(cfg.header_footer.enabled));
+    setVal("wfmt-hf-text", cfg.header_footer.header_text || "");
+    setVal("wfmt-hf-align", cfg.header_footer.header_align || "center");
+    setVal("wfmt-hf-pn", cfg.header_footer.page_number_format || "x_of_y");
+    setChk("wfmt-hf-skip-first", cfg.header_footer.skip_first_page !== undefined ? Boolean(cfg.header_footer.skip_first_page) : true);
+  }
+
+  renderWordFormatHeadingRows();
+  syncWordFormatUI();
+  if (shouldSave) {
+    saveWfmtHeadingsState();
+    savePreferences();
+  }
+}
+
+function onWfmtSchemeSelected(schemeId) {
+  activeWfmtSchemeId = String(schemeId || "");
+  const delBtn = document.getElementById("wfmt-del-scheme-btn");
+  if (delBtn) delBtn.disabled = !activeWfmtSchemeId;
+  if (!activeWfmtSchemeId) {
+    saveWfmtHeadingsState();
+    return;
+  }
+  const found = wfmtUserSchemes.find((s) => s.id === activeWfmtSchemeId);
+  if (!found) {
+    activeWfmtSchemeId = "";
+    renderWfmtSchemeSelects();
+    return;
+  }
+  applyWordFormatConfigObject(found.config, true);
+  showToast(`已切换至方案：「${found.name}」`, "info");
+}
+
+function deleteSelectedWfmtScheme() {
+  if (!activeWfmtSchemeId) return;
+  const idx = wfmtUserSchemes.findIndex((s) => s.id === activeWfmtSchemeId);
+  if (idx < 0) return;
+  const removed = wfmtUserSchemes.splice(idx, 1)[0];
+  activeWfmtSchemeId = "";
+  saveWfmtUserSchemes();
+  saveWfmtHeadingsState();
+  renderWfmtSchemeSelects();
+  syncPipelineUI();
+  savePreferences();
+  showToast(`已删除方案：「${removed.name}」`, "info");
+}
+
+function resetWordFormatDefaults() {
+  activeWfmtSchemeId = "";
+  const d = WFMT_DEFAULT_CONFIG;
+  wfmtHeadingsState = JSON.parse(JSON.stringify(d.headings));
+  populateFontSelect(document.getElementById("wfmt-batch-cn"), "cn", "黑体");
+  populateFontSelect(document.getElementById("wfmt-batch-en"), "en", "Times New Roman");
+  populateFontSelect(document.getElementById("wfmt-body-cn"), "cn", d.body.cn);
+  populateFontSelect(document.getElementById("wfmt-body-en"), "en", d.body.en);
+  populateFontSelect(document.getElementById("wfmt-tbl-cn"), "cn", d.table.cn);
+  populateFontSelect(document.getElementById("wfmt-tbl-en"), "en", d.table.en);
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+  setVal("wfmt-line-preset", d.linePreset);
+  setVal("wfmt-body-size", d.body.size);
+  setVal("wfmt-body-color", d.body.color);
+  setVal("wfmt-body-indent", d.body.indent);
+  setVal("wfmt-body-line", d.body.line);
+  setVal("wfmt-tbl-size", d.table.size);
+  setVal("wfmt-tbl-color", d.table.color);
+  const tblHdr = document.getElementById("wfmt-tbl-bold-hdr");
+  if (tblHdr) tblHdr.checked = true;
+  renderWfmtSchemeSelects();
+  renderWordFormatHeadingRows();
+  syncWordFormatUI();
+  saveWfmtHeadingsState();
+  savePreferences();
+  showToast("已恢复初始默认排版参数", "info");
 }
 
 function parseLinePresetValue(raw) {
@@ -2197,7 +2763,8 @@ function renderWordFormatHeadingRows() {
   tbody.textContent = "";
 
   for (let lvl = 1; lvl <= 6; lvl += 1) {
-    const rule = wfmtHeadingsState[lvl] || WFMT_PRESETS.tender.headings[lvl];
+    const rule = wfmtHeadingsState[lvl] || WFMT_DEFAULT_CONFIG.headings[lvl];
+    const baseDefaultH = WFMT_DEFAULT_CONFIG.headings[lvl];
     const tr = document.createElement("tr");
     if (!rule.enabled) tr.classList.add("is-disabled");
 
@@ -2220,38 +2787,41 @@ function renderWordFormatHeadingRows() {
     tdLvl.appendChild(lbl);
     tr.appendChild(tdLvl);
 
-    // 2. 中文字体
-    const basePresetH = (WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender).headings[lvl];
+    // 2. 中文字体（真下拉菜单）
     const tdCn = document.createElement("td");
-    const inCn = document.createElement("input");
-    inCn.type = "text";
-    inCn.setAttribute("list", "wfmt-cn-fonts");
-    inCn.value = rule.cn_font || basePresetH.cn_font;
-    inCn.style.width = "100%";
-    inCn.onchange = () => {
-      rule.cn_font = inCn.value.trim() || basePresetH.cn_font;
-      inCn.value = rule.cn_font;
-      saveWfmtHeadingsState();
+    const selCn = document.createElement("select");
+    selCn.className = "wfmt-font-select";
+    selCn.setAttribute("data-font-kind", "cn");
+    selCn.setAttribute("aria-label", `标题 ${lvl} 中文字体`);
+    selCn.style.width = "100%";
+    populateFontSelect(selCn, "cn", rule.cn_font || baseDefaultH.cn_font);
+    selCn.onchange = () => {
+      handleFontSelectChange(selCn, "cn", (chosen) => {
+        rule.cn_font = chosen;
+        saveWfmtHeadingsState();
+      });
     };
-    tdCn.appendChild(inCn);
+    tdCn.appendChild(selCn);
     tr.appendChild(tdCn);
 
-    // 3. 西文字体
+    // 3. 西文 / 数字字体（真下拉菜单）
     const tdEn = document.createElement("td");
-    const inEn = document.createElement("input");
-    inEn.type = "text";
-    inEn.setAttribute("list", "wfmt-en-fonts");
-    inEn.value = rule.en_font || basePresetH.en_font;
-    inEn.style.width = "100%";
-    inEn.onchange = () => {
-      rule.en_font = inEn.value.trim() || basePresetH.en_font;
-      inEn.value = rule.en_font;
-      saveWfmtHeadingsState();
+    const selEn = document.createElement("select");
+    selEn.className = "wfmt-font-select";
+    selEn.setAttribute("data-font-kind", "en");
+    selEn.setAttribute("aria-label", `标题 ${lvl} 西文字体`);
+    selEn.style.width = "100%";
+    populateFontSelect(selEn, "en", rule.en_font || baseDefaultH.en_font);
+    selEn.onchange = () => {
+      handleFontSelectChange(selEn, "en", (chosen) => {
+        rule.en_font = chosen;
+        saveWfmtHeadingsState();
+      });
     };
-    tdEn.appendChild(inEn);
+    tdEn.appendChild(selEn);
     tr.appendChild(tdEn);
 
-    // 4. 字号
+    // 4. 字号（完整中式字号 + 自定义磅值）
     const tdSz = document.createElement("td");
     const selSz = document.createElement("select");
     selSz.style.width = "100%";
@@ -2273,8 +2843,35 @@ function renderWordFormatHeadingRows() {
       customOpt.selected = true;
       selSz.appendChild(customOpt);
     }
+    const customSzOpt = document.createElement("option");
+    customSzOpt.value = WFMT_CUSTOM_SIZE_SENTINEL;
+    customSzOpt.textContent = "＋ 自定义磅值...";
+    selSz.appendChild(customSzOpt);
+    selSz.dataset.prevValue = String(rule.size_pt);
     selSz.onchange = () => {
+      if (selSz.value === WFMT_CUSTOM_SIZE_SENTINEL) {
+        selSz.value = selSz.dataset.prevValue || String(rule.size_pt);
+        openWfmtInputModal({
+          title: `设置标题 ${lvl} 自定义字号 (pt)`,
+          desc: "输入 5 ~ 96 之间的磅值（支持小数，如 13.5 或 15）。",
+          placeholder: "例如：13.5",
+          initialValue: String(rule.size_pt),
+          onConfirm: (val) => {
+            const num = parseFloat(val);
+            if (!Number.isFinite(num) || num < 5 || num > 96) {
+              showToast("字号磅值必须在 5 ~ 96 之间", "warning");
+              return false;
+            }
+            rule.size_pt = String(Number(num.toFixed(2)));
+            saveWfmtHeadingsState();
+            renderWordFormatHeadingRows();
+            return true;
+          },
+        });
+        return;
+      }
       rule.size_pt = selSz.value;
+      selSz.dataset.prevValue = selSz.value;
       saveWfmtHeadingsState();
     };
     tdSz.appendChild(selSz);
@@ -2384,40 +2981,6 @@ function renderWordFormatHeadingRows() {
   }
 }
 
-function applyWordFormatPreset(presetKey, shouldSave = true) {
-  const p = WFMT_PRESETS[presetKey];
-  if (!p) return;
-  activeWfmtPreset = presetKey;
-  wfmtHeadingsState = JSON.parse(JSON.stringify(p.headings));
-  document.querySelectorAll(".wfmt-preset-card[data-wfmt-preset]").forEach((card) => {
-    card.classList.toggle("active", card.getAttribute("data-wfmt-preset") === presetKey);
-  });
-
-  const setVal = (id, v) => {
-    const el = document.getElementById(id);
-    if (el) el.value = String(v);
-  };
-  setVal("wfmt-line-preset", p.linePreset);
-  setVal("wfmt-body-cn", p.body.cn);
-  setVal("wfmt-body-en", p.body.en);
-  setVal("wfmt-body-size", p.body.size);
-  setVal("wfmt-body-color", p.body.color);
-  setVal("wfmt-body-indent", p.body.indent);
-  setVal("wfmt-body-line", p.body.line);
-  setVal("wfmt-tbl-cn", p.table.cn);
-  setVal("wfmt-tbl-en", p.table.en);
-  setVal("wfmt-tbl-size", p.table.size);
-  setVal("wfmt-tbl-color", p.table.color);
-  const tblHdr = document.getElementById("wfmt-tbl-bold-hdr");
-  if (tblHdr) tblHdr.checked = Boolean(p.table.boldHeader);
-
-  renderWordFormatHeadingRows();
-  if (shouldSave) {
-    saveWfmtHeadingsState();
-    savePreferences();
-  }
-}
-
 function closeWordFormatPreview() {
   wfmtPreviewToken += 1;
   const box = document.getElementById("wfmt-preview-box");
@@ -2425,16 +2988,18 @@ function closeWordFormatPreview() {
 }
 
 function normalizeWfmtFontFields() {
-  const presetObj = WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender;
+  const d = WFMT_DEFAULT_CONFIG;
   [
-    ["wfmt-body-cn", presetObj.body.cn],
-    ["wfmt-body-en", presetObj.body.en],
-    ["wfmt-tbl-cn", presetObj.table.cn],
-    ["wfmt-tbl-en", presetObj.table.en],
-  ].forEach(([id, fallback]) => {
+    ["wfmt-batch-cn", "cn", "黑体"],
+    ["wfmt-batch-en", "en", "Times New Roman"],
+    ["wfmt-body-cn", "cn", d.body.cn],
+    ["wfmt-body-en", "en", d.body.en],
+    ["wfmt-tbl-cn", "cn", d.table.cn],
+    ["wfmt-tbl-en", "en", d.table.en],
+  ].forEach(([id, kind, fallback]) => {
     const el = document.getElementById(id);
-    if (el && !el.value.trim()) {
-      el.value = fallback;
+    if (el && !isValidFontName(el.value)) {
+      populateFontSelect(el, kind, fallback);
     }
   });
 }
@@ -2453,19 +3018,16 @@ function syncWordFormatUI() {
   if (tblBox) tblBox.classList.toggle("visible", tblOn);
   if (imgBox) imgBox.classList.toggle("visible", imgOn);
   if (hfBox) hfBox.classList.toggle("visible", hfOn);
-  document.querySelectorAll(".wfmt-preset-card[data-wfmt-preset]").forEach((card) => {
-    card.classList.toggle("active", card.getAttribute("data-wfmt-preset") === activeWfmtPreset);
-  });
 }
 
 function collectWordFormatConfig() {
   normalizeWfmtFontFields();
-  const presetObj = WFMT_PRESETS[activeWfmtPreset] || WFMT_PRESETS.tender;
-  const lineCfg = parseLinePresetValue(document.getElementById("wfmt-line-preset")?.value || presetObj.linePreset);
-  const bodyLineCfg = parseLinePresetValue(document.getElementById("wfmt-body-line")?.value || presetObj.body.line);
+  const defObj = WFMT_DEFAULT_CONFIG;
+  const lineCfg = parseLinePresetValue(document.getElementById("wfmt-line-preset")?.value || defObj.linePreset);
+  const bodyLineCfg = parseLinePresetValue(document.getElementById("wfmt-body-line")?.value || defObj.body.line);
   const headingsPayload = {};
   for (let lvl = 1; lvl <= 6; lvl += 1) {
-    const cleanH = sanitizeWfmtHeadingRule(lvl, wfmtHeadingsState[lvl], presetObj.headings[lvl]);
+    const cleanH = sanitizeWfmtHeadingRule(lvl, wfmtHeadingsState[lvl], defObj.headings[lvl]);
     headingsPayload[String(lvl)] = {
       enabled: cleanH.enabled,
       cn_font: cleanH.cn_font,
@@ -2482,15 +3044,20 @@ function collectWordFormatConfig() {
   const bodyEnabled = Boolean(document.getElementById("wfmt-format-body")?.checked);
   const indentRaw = parseFloat(document.getElementById("wfmt-body-indent")?.value || "");
   const safeIndent = bodyEnabled
-    ? (Number.isFinite(indentRaw) ? Math.min(10, Math.max(0, indentRaw)) : presetObj.body.indent)
-    : presetObj.body.indent;
+    ? (Number.isFinite(indentRaw) ? Math.min(10, Math.max(0, indentRaw)) : defObj.body.indent)
+    : defObj.body.indent;
 
   const imgEnabled = Boolean(document.getElementById("wfmt-format-images")?.checked);
   const imgPctRaw = parseFloat(document.getElementById("wfmt-img-pct")?.value || "88");
   const safeImgPct = imgEnabled && Number.isFinite(imgPctRaw) ? Math.min(100, Math.max(20, imgPctRaw)) : 88;
 
+  const pickFont = (id, fallback) => {
+    const v = document.getElementById(id)?.value;
+    return isValidFontName(v) ? String(v).trim() : fallback;
+  };
+
   return {
-    preset: activeWfmtPreset,
+    preset: "tender",
     line_rule: lineCfg.line_rule,
     line_value: lineCfg.line_value,
     headings: headingsPayload,
@@ -2501,25 +3068,25 @@ function collectWordFormatConfig() {
     update_fields: Boolean(document.getElementById("wfmt-update-fields")?.checked),
     body: {
       enabled: bodyEnabled,
-      cn_font: document.getElementById("wfmt-body-cn")?.value?.trim() || presetObj.body.cn,
-      en_font: document.getElementById("wfmt-body-en")?.value?.trim() || presetObj.body.en,
-      size_pt: parseFloat(document.getElementById("wfmt-body-size")?.value || presetObj.body.size),
+      cn_font: pickFont("wfmt-body-cn", defObj.body.cn),
+      en_font: pickFont("wfmt-body-en", defObj.body.en),
+      size_pt: parseFloat(document.getElementById("wfmt-body-size")?.value || defObj.body.size),
       bold: false,
       italic: false,
-      color: document.getElementById("wfmt-body-color")?.value || presetObj.body.color,
+      color: document.getElementById("wfmt-body-color")?.value || defObj.body.color,
       align: "both",
       first_line_chars: safeIndent,
       line_rule: bodyLineCfg.line_rule,
       line_value: bodyLineCfg.line_value,
       space_before: 0,
-      space_after: Number(presetObj.body.spaceAfter || 0),
+      space_after: Number(defObj.body.spaceAfter || 0),
     },
     tables: {
       enabled: Boolean(document.getElementById("wfmt-format-tables")?.checked),
-      cn_font: document.getElementById("wfmt-tbl-cn")?.value?.trim() || presetObj.table.cn,
-      en_font: document.getElementById("wfmt-tbl-en")?.value?.trim() || presetObj.table.en,
-      size_pt: parseFloat(document.getElementById("wfmt-tbl-size")?.value || presetObj.table.size),
-      color: document.getElementById("wfmt-tbl-color")?.value || presetObj.table.color,
+      cn_font: pickFont("wfmt-tbl-cn", defObj.table.cn),
+      en_font: pickFont("wfmt-tbl-en", defObj.table.en),
+      size_pt: parseFloat(document.getElementById("wfmt-tbl-size")?.value || defObj.table.size),
+      color: document.getElementById("wfmt-tbl-color")?.value || defObj.table.color,
       bold_header: Boolean(document.getElementById("wfmt-tbl-bold-hdr")?.checked ?? true),
       repeat_header: Boolean(document.getElementById("wfmt-tbl-repeat-hdr")?.checked ?? true),
       prevent_row_split: Boolean(document.getElementById("wfmt-tbl-cant-split")?.checked ?? true),
@@ -2541,58 +3108,73 @@ function collectWordFormatConfig() {
   };
 }
 
-function validateWordFormatCustomConfig(fromPipeline = false) {
-  const cfg = collectWordFormatConfig();
+function validateWordFormatConfigObject(cfg, fromPipeline = false, checkLiveInputs = true) {
+  if (!cfg || typeof cfg !== "object") {
+    showToast("Word 排版配置无效，请重新配置", "warning");
+    return false;
+  }
   const anyH = Object.values(cfg.headings || {}).some((h) => h && h.enabled);
+  const body = cfg.body || {};
+  const tables = cfg.tables || {};
+  const images = cfg.images || {};
+  const hf = cfg.header_footer || {};
   if (
     !anyH &&
-    !cfg.body.enabled &&
-    !cfg.tables.enabled &&
-    !cfg.images.enabled &&
-    !cfg.header_footer.enabled &&
+    !body.enabled &&
+    !tables.enabled &&
+    !images.enabled &&
+    !hf.enabled &&
     !cfg.update_fields
   ) {
     showToast(
       fromPipeline
-        ? "「Word 排版规整」面板未启用任何排版项，请前往勾选或改选内置预设"
+        ? "所选 Word 排版方案未启用任何排版项，请前往「Word 排版规整」面板勾选至少一项"
         : "请至少启用 1 项排版规整规则（标题 / 正文 / 表格 / 图片 / 页眉页码 / 刷新目录）",
       "warning"
     );
     return false;
   }
-  if (cfg.body.enabled) {
-    const ind = parseFloat(document.getElementById("wfmt-body-indent")?.value || "");
+  if (body.enabled) {
+    const ind = checkLiveInputs
+      ? parseFloat(document.getElementById("wfmt-body-indent")?.value || "")
+      : Number(body.first_line_chars);
     if (!Number.isFinite(ind) || ind < 0 || ind > 10) {
       showToast(
         fromPipeline
-          ? "「Word 排版规整」面板中的正文首行缩进字符数必须在 0 ~ 10 之间"
+          ? "「Word 排版规整」正文首行缩进字符数必须在 0 ~ 10 之间"
           : "正文首行缩进字符数必须在 0 ~ 10 之间",
         "warning"
       );
       return false;
     }
   }
-  if (cfg.images.enabled) {
-    const pct = parseFloat(document.getElementById("wfmt-img-pct")?.value || "");
+  if (images.enabled) {
+    const pct = checkLiveInputs
+      ? parseFloat(document.getElementById("wfmt-img-pct")?.value || "")
+      : Number(images.max_width_pct);
     if (!Number.isFinite(pct) || pct < 20 || pct > 100) {
       showToast("插图最大宽占版心比例必须在 20 ~ 100 之间", "warning");
       return false;
     }
   }
   if (
-    cfg.header_footer.enabled &&
-    !String(cfg.header_footer.header_text || "").trim() &&
-    cfg.header_footer.page_number_format === "none"
+    hf.enabled &&
+    !String(hf.header_text || "").trim() &&
+    hf.page_number_format === "none"
   ) {
     showToast(
       fromPipeline
-        ? "「Word 排版规整」面板开启了页眉/页码统一，请填写页眉文字或选择至少一种页码样式"
+        ? "「Word 排版规整」开启了页眉/页码统一，请填写页眉文字或选择至少一种页码样式"
         : "已开启页眉/页码统一，请填写页眉文字或选择至少一种页码样式",
       "warning"
     );
     return false;
   }
   return true;
+}
+
+function validateWordFormatCustomConfig(fromPipeline = false) {
+  return validateWordFormatConfigObject(collectWordFormatConfig(), fromPipeline, true);
 }
 
 // ---------- 标书防废标体检报告展示 ----------
@@ -3131,8 +3713,15 @@ function loadPreferences() {
       } else if (data[id] !== undefined && data[id] !== null) {
         const strVal = String(data[id]);
         if (el.tagName === "SELECT") {
-          const allowed = Array.from(el.options).some((opt) => opt.value === strVal);
-          if (allowed) el.value = strVal;
+          if (el.classList.contains("wfmt-font-select")) {
+            if (isValidFontName(strVal)) {
+              const kind = el.getAttribute("data-font-kind") || "cn";
+              populateFontSelect(el, kind, strVal);
+            }
+          } else {
+            const allowed = Array.from(el.options).some((opt) => opt.value === strVal);
+            if (allowed) el.value = strVal;
+          }
         } else if (id === "ocr-engine") {
           el.value = VALID_OCR_ENGINES.has(strVal.toLowerCase()) ? strVal.toLowerCase() : "rapidocr";
         } else if (id === "ocr-enhance") {
@@ -3479,11 +4068,19 @@ async function execTask(type, btnElement) {
       showToast("请至少启用 1 个流水线执行步骤", "warning");
       return;
     }
-    if (
-      pipelineActiveSteps.has("wordformat") &&
-      (document.getElementById("pipe-wfmt-preset")?.value || "custom") === "custom"
-    ) {
-      if (!validateWordFormatCustomConfig(true)) return;
+    if (pipelineActiveSteps.has("wordformat")) {
+      const wfPreset = document.getElementById("pipe-wfmt-preset")?.value || "custom";
+      if (wfPreset.startsWith("scheme:")) {
+        const sid = wfPreset.slice("scheme:".length);
+        const found = wfmtUserSchemes.find((s) => s.id === sid);
+        if (found) {
+          if (!validateWordFormatConfigObject(found.config, true, false)) return;
+        } else if (!validateWordFormatCustomConfig(true)) {
+          return;
+        }
+      } else if (!validateWordFormatCustomConfig(true)) {
+        return;
+      }
     }
     if (pipelineActiveSteps.has("watermark")) {
       if (!validatePdfWatermarkConfig(true, "pipe-wm-skip-pages")) return;
@@ -3744,12 +4341,12 @@ async function execTask(type, btnElement) {
       }
       if (pipelineActiveSteps.has("wordformat")) {
         const wfPreset = document.getElementById("pipe-wfmt-preset")?.value || "custom";
-        if (wfPreset === "custom") {
-          pipeOpts.word_format_config = collectWordFormatConfig();
+        if (wfPreset.startsWith("scheme:")) {
+          const sid = wfPreset.slice("scheme:".length);
+          const found = wfmtUserSchemes.find((s) => s.id === sid);
+          pipeOpts.word_format_config = found ? found.config : collectWordFormatConfig();
         } else {
-          pipeOpts.wfmt_preset = wfPreset;
-          pipeOpts.wfmt_format_body = Boolean(document.getElementById("pipe-wfmt-body")?.checked);
-          pipeOpts.wfmt_detect_fake = Boolean(document.getElementById("pipe-wfmt-fake")?.checked);
+          pipeOpts.word_format_config = collectWordFormatConfig();
         }
       }
       res = await invoke("run_pipeline", fileQueues.pipeline, orderedSteps, pipeOpts);
@@ -3860,14 +4457,25 @@ document.addEventListener("DOMContentLoaded", () => {
   } catch (_) {}
 
   loadNavHistoryAndFavorites();
+  loadWfmtCustomFonts();
+  loadWfmtUserSchemes();
+  loadWfmtHeadingsState();
+  renderWfmtSchemeSelects();
+  refreshAllWfmtFontSelects();
   loadPreferences();
   PERSISTED_FIELD_IDS.forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
-      if (id === "wfmt-body-cn" || id === "wfmt-body-en" || id === "wfmt-tbl-cn" || id === "wfmt-tbl-en") {
-        el.addEventListener("change", normalizeWfmtFontFields);
+      if (el.classList.contains("wfmt-font-select")) {
+        const kind = el.getAttribute("data-font-kind") || "cn";
+        el.addEventListener("change", () => {
+          handleFontSelectChange(el, kind, () => {
+            savePreferences();
+          });
+        });
+      } else {
+        el.addEventListener("change", savePreferences);
       }
-      el.addEventListener("change", savePreferences);
     }
   });
 
@@ -3880,13 +4488,26 @@ document.addEventListener("DOMContentLoaded", () => {
   syncPdfReplaceUI();
   syncOcrUI();
   syncWatermarkUI();
-  loadWfmtHeadingsState();
   renderWordFormatHeadingRows();
   syncWordFormatUI();
   loadPipelineStepsState();
   syncPipelineUI();
   renderFileQueue("pdfmerge");
   renderFileQueue("pipeline");
+
+  const modalInput = document.getElementById("wfmt-modal-input");
+  if (modalInput) {
+    modalInput.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        confirmWfmtInputModal();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeWfmtInputModal();
+      }
+    });
+  }
 
   // 拖拽视觉遮罩联动（仅在拖入文件时显示，多通道兜底避免卡死）
   const dropOverlay = document.getElementById("drop-overlay");
@@ -4030,9 +4651,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }, { passive: true });
   window.addEventListener("blur", hide_drop_overlay);
   document.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       hide_drop_overlay();
       closeCommandPalette();
+      closeWfmtInputModal();
       const si = document.getElementById("tool-search");
       if (si && si.value) {
         si.value = "";
@@ -4105,5 +4728,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (window.pywebview && window.pywebview.api) {
     refreshSystemStatus();
+    loadSystemFonts();
   }
 });

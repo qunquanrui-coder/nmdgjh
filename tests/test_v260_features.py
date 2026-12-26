@@ -915,12 +915,61 @@ class V260FeaturesTests(unittest.TestCase):
             import app_api
             import build_modern
 
-            self.assertEqual(build_modern.APP_VERSION, "2.6.0")
+            self.assertEqual(build_modern.APP_VERSION, "2.6.1")
+            self.assertEqual(app_api.APP_VERSION, "2.6.1")
             self.assertIn("run_tender_check", app_api.LAZY_MODULE_MAP)
             self.assertIn("run_tender_sanitize", app_api.LAZY_MODULE_MAP)
             build_src = Path(build_modern.__file__).read_text(encoding="utf-8")
             self.assertIn("core_tender_check", build_src)
             self.assertIn("com_office", build_src)
+
+    def test_v261_system_font_enumeration_and_dropdown_ui_contract(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import app_api
+
+        # 并发调用底层 GDI 字体枚举不应出现 ctypes argtypes 竞态
+        if app_api.sys.platform == "win32":
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                results = list(ex.map(lambda _: app_api._enumerate_windows_font_families(), range(24)))
+            self.assertTrue(all(isinstance(r, list) and len(r) > 0 for r in results))
+
+        # 异常回退不应永久毒化 _system_fonts_cache
+        prev_cache = app_api._system_fonts_cache
+        try:
+            app_api._system_fonts_cache = None
+            with patch.object(app_api, "_enumerate_windows_font_families", side_effect=RuntimeError("boom")):
+                r_err = app_api.get_system_fonts()
+            self.assertEqual(r_err["status"], "success")
+            self.assertIsNone(app_api._system_fonts_cache)
+        finally:
+            app_api._system_fonts_cache = prev_cache
+
+        res = app_api.get_system_fonts()
+        self.assertEqual(res["status"], "success", res)
+        data = res["data"]
+        self.assertIsInstance(data["installed_cn"], list)
+        self.assertIsInstance(data["installed_en"], list)
+        self.assertIn("宋体", data["common_cn"])
+        self.assertIn("黑体", data["common_cn"])
+        self.assertIn("Times New Roman", data["common_en"])
+        # Windows 环境下应能枚举到系统安装字体且不包含竖排 @ 字体
+        if app_api.sys.platform == "win32":
+            self.assertGreater(len(data["installed_en"]), 0)
+            self.assertFalse(any(f.startswith("@") for f in data["installed_cn"] + data["installed_en"]))
+
+        root_dir = Path(__file__).resolve().parent.parent
+        html = (root_dir / "web" / "index.html").read_text(encoding="utf-8")
+        # 确认已彻底移除强硬固定模板卡片与旧 datalist，改为真 <select> 字体下拉框与自定义方案栏
+        self.assertNotIn("wfmt-preset-grid", html)
+        self.assertNotIn('id="wfmt-cn-fonts"', html)
+        self.assertIn("v2.6.1", html)
+        self.assertNotIn("QUANMODOC WORKBENCH · v2.6.0", html)
+        self.assertIn('<select id="wfmt-batch-cn"', html)
+        self.assertIn('<select id="wfmt-batch-en"', html)
+        self.assertIn('<select id="wfmt-body-cn"', html)
+        self.assertIn('<select id="wfmt-tbl-cn"', html)
+        self.assertIn('<select id="wfmt-scheme-select"', html)
+        self.assertIn('id="wfmt-input-backdrop"', html)
 
 
 if __name__ == "__main__":

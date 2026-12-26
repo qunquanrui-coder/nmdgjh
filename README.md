@@ -5,11 +5,11 @@
   <p><strong>面向 Windows 办公场景的本地桌面文档处理工坊</strong>（原名「泉泉的百宝箱」）</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v2.6.0-0ea5e9?style=flat-square" alt="Version v2.6.0" />
+    <img src="https://img.shields.io/badge/Version-v2.6.1-0ea5e9?style=flat-square" alt="Version v2.6.1" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-14b8a6?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Python-3.10%2B-3b82f6?style=flat-square" alt="Python 3.10+" />
     <img src="https://img.shields.io/badge/OCR-PP--OCRv5%2Fv6%20多进程%20%2B%20Tesseract-10b981?style=flat-square" alt="PP-OCRv5/v6 Multiprocess + Tesseract" />
-    <img src="https://img.shields.io/badge/Tests-127%20Passed-22c55e?style=flat-square" alt="127 Tests Passed" />
+    <img src="https://img.shields.io/badge/Tests-128%20Passed-22c55e?style=flat-square" alt="128 Tests Passed" />
     <img src="https://img.shields.io/badge/Privacy-100%25%20本地离线-6366f1?style=flat-square" alt="100% Offline" />
   </p>
 
@@ -49,7 +49,7 @@
   - 一键扫描 `.docx` / `.pdf` 中的旧项目串标黑名单词、必查要素缺失、未填占位符、未接受修订/批注/隐藏文字、作者/公司/模板/XMP/`people.xml` 元数据、低清图片 DPI 与 PDF 空白页，支持高危/预警/提示分级筛选并导出着色 Excel 报告。
   - 纯本地一键脱敏另存为 `*_已脱敏`（原文件零改动），彻底清除修订、批注与元数据痕迹，同时严格保护电子公章（`Stamp`）、手写签批（`Ink`）与目录书签链接；原生接入自动化流水线。
 - **交付级 Word 批量排版规整与 Office/WPS 双引擎兼容**
-  - 内置「招投标书规范」「国标公文（GB/T 9704）」「现代技术报告」三大预设，支持 **1~6 级标题独立配置**、标题扫描预览、伪标题智能提升、正文与表格样式规整，并全面升级 **跨页重复表头、禁止行跨页断行、表宽自适应版心、行内插图等比居中、动态页眉与 `PAGE`/`NUMPAGES` 域页码（首页跳过）及可选 COM 目录刷新**；全部 Office 自动化工具均支持 **Microsoft Office → WPS Office 自动回退**。
+  - 自动读取本机 Windows 已安装的全部中/西文字体，支持 **标题 1~6、正文、表格全字段真下拉自由选字体与完整中式字号**、一键批量套用字体到全部标题或全文、保存/管理多个个人自定义排版方案（同步联动自动化流水线），并提供标题扫描预览、伪标题智能提升，以及 **跨页重复表头、禁止行跨页断行、表宽自适应版心、行内插图等比居中、动态页眉与 `PAGE`/`NUMPAGES` 域页码（首页跳过）及可选 COM 目录刷新**；全部 Office 自动化工具均支持 **Microsoft Office → WPS Office 自动回退**。
 - **PDF 可视化缩略图选页与自动化流水线**
   - `PDF 精准拆分`、`PDF 精准换页` 与 `空白页智能清理` 均支持 **分页按需加载 PDF 缩略图**，可视化点选页码范围或勾选确认要删除的空白页，告别盲猜页码。
   - 内置 **自动化一键流水线**（提供「Word 固化归档流」「扫描件归档流」「标书装订交付流」「受限扫描件解密识别流」四大预设及自由组合，原生串联 `Word 排版规整 → Office 转 PDF → PDF 转图片 → 图片合成 PDF → AI OCR → 瘦身`，跨转图/合图自动无损保留原 PDF 目录书签与页内跳转链接），所有中间步骤在隔离临时区流转，绝不污染原目录。
@@ -76,7 +76,7 @@
 | 工具 | 支持格式 | 核心能力 |
 | :--- | :--- | :--- |
 | **标书防废标体检与脱敏** | `.docx` / `.pdf`（单文件 / 文件夹） | 7 维废标风险排查（旧项目串标敏感词、必查要素、未填占位符、未接受修订/批注/隐藏文字、元数据残留、低清图片 DPI、空白页）+ 分级报告/Excel 导出 + 纯本地防串标一键脱敏（保护电子公章与书签） |
-| **Word 排版规整** | `.docx` / `.doc`（单文件 / 文件夹） | 交付级批量规整：H1–H6 多级标题、正文、表格跨页重复表头/防断行/版心自适应、行内插图等比居中（保护封面悬浮图与组合图形）、动态页眉页码（首页跳过）与可选 COM 刷新目录；内置 3 套规范预设与伪标题识别 |
+| **Word 排版规整** | `.docx` / `.doc`（单文件 / 文件夹） | 交付级批量规整：自动读取本机系统字体下拉自由选字（支持一键批量应用与个人方案保存）、H1–H6 多级标题、正文、表格跨页重复表头/防断行/版心自适应、行内插图等比居中、动态页眉页码（首页跳过）与可选 COM 刷新目录 |
 | **PDF 合并与整理** | `.pdf`（多文件队列 / 跨目录 / 文件夹） | 支持 **HTML5 真拖拽排序、一键自然排序与实时页数/体积预估**，自动生成并安全保留目录书签层级，支持统一旋转与 **双面装订偶数页自动补白** |
 | **PDF 水印与页码** | `.pdf`（单文件 / 文件夹） | 标书快捷预设、中文斜角文字/PNG 印章（居中/平铺/四角定位/底层模式）与自动页码装订，支持 **跳过前 N 页（封面/目录）** 及精准旋转页适配 |
 | **PDF 提取 Word** | `.pdf`（单文件 / 文件夹） | 支持「可编辑排版还原」与「纯图防串行高保真」双模式，自由设定 DPI |
@@ -137,7 +137,7 @@ python main.py
 
 ### 运行自动化回归测试
 
-项目内置 **127 项自动化单元测试**（位于 `tests/` 目录），全面覆盖标书防废标体检与纯本地脱敏（含电子公章保护与脚注修订清理）、交付级 Word 表格/插图/页眉页码规整、Office/WPS COM 回退、按 MB 分卷拆分、PDF 差异比对与双面装订补白、跨机器 MOTW 解锁与打包配置、WebView2 拖拽直连与文件过滤器、PP-OCRv5/v6 多进程并发/纠偏识别、自动化流水线跨转图无损保留书签与页内链接、缩略图预览与空白页可视删除、输出防覆盖保护及前后端契约校验：
+项目内置 **128 项自动化单元测试**（位于 `tests/` 目录），全面覆盖标书防废标体检与纯本地脱敏（含电子公章保护与脚注修订清理）、交付级 Word 表格/插图/页眉页码规整与系统字体枚举、Office/WPS COM 回退、按 MB 分卷拆分、PDF 差异比对与双面装订补白、跨机器 MOTW 解锁与打包配置、WebView2 拖拽直连与文件过滤器、PP-OCRv5/v6 多进程并发/纠偏识别、自动化流水线跨转图无损保留书签与页内链接、缩略图预览与空白页可视删除、输出防覆盖保护及前后端契约校验：
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -173,7 +173,7 @@ nmdgjh/
 ├─ Ghostscript/            # 内置 Ghostscript 运行时
 ├─ poppler_bin/            # 内置 Poppler 运行时
 ├─ runtime/                # 内置 Tesseract 及中英文语言包（支持 rapidocr_models/ 外置模型）
-├─ tests/                  # 127 项自动化回归测试套件
+├─ tests/                  # 128 项自动化回归测试套件
 ├─ web/                    # 本地桌面前端（Obsidian Aurora Glass 界面与交互）
 ├─ main.py                 # pywebview 桌面入口、freeze_support、MOTW 解锁与拖拽绑定
 ├─ app_api.py              # API 路由、模块按需懒加载、全局/COM 锁、缩略图与环境自检

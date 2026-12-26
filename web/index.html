@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>泉墨工坊 · QuanMoDoc</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
   <div class="toast-container" id="toast-container"></div>
@@ -29,7 +29,25 @@
       <div class="cmd-palette-list" id="cmd-palette-list"></div>
       <div class="cmd-palette-foot">
         <span>↑↓ 选择 · Enter 直达 · 点击 ★ 收藏常用工具</span>
-        <span>泉墨工坊 v2.6.0</span>
+        <span>泉墨工坊 v2.6.1</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轻量化输入对话框（自定义字体名称 / 自定义字号 / 保存排版方案） -->
+  <div class="cmd-palette-backdrop" id="wfmt-input-backdrop" onclick="if(event.target===this) closeWfmtInputModal()">
+    <div class="wfmt-input-modal" role="dialog" aria-modal="true" aria-labelledby="wfmt-modal-title">
+      <div class="wfmt-modal-head">
+        <strong id="wfmt-modal-title">输入名称</strong>
+        <button type="button" class="clear-input-btn" style="position:static;transform:none" title="关闭" onclick="closeWfmtInputModal()">×</button>
+      </div>
+      <div class="wfmt-modal-body">
+        <p class="wfmt-modal-desc" id="wfmt-modal-desc"></p>
+        <input type="text" id="wfmt-modal-input" autocomplete="off">
+      </div>
+      <div class="wfmt-modal-foot">
+        <button type="button" class="btn-secondary" onclick="closeWfmtInputModal()">取消</button>
+        <button type="button" class="btn-primary" onclick="confirmWfmtInputModal()">确定</button>
       </div>
     </div>
   </div>
@@ -44,7 +62,7 @@
           <div class="brand-text">
             <div class="brand-title-row">
               <h2>泉墨工坊</h2>
-              <span class="version-pill" id="app-version">v2.6.0</span>
+              <span class="version-pill" id="app-version">v2.6.1</span>
             </div>
             <div class="brand-sub">QuanMoDoc · 本地文档工坊</div>
           </div>
@@ -241,7 +259,7 @@
           <div class="dashboard-grid">
             <div class="hero-panel">
               <div>
-                <div class="panel-kicker">QUANMODOC WORKBENCH · v2.6.0</div>
+                <div class="panel-kicker" id="hero-version-kicker">QUANMODOC WORKBENCH · v2.6.1</div>
                 <h3>20 项本地文档引擎 + 自动化流水线已就绪</h3>
                 <p>专为标书与政企文档打造：内置标书防废标体检脱敏、交付级 Word 排版规整、PDF 按卷拆分/水印/合并、PP-OCRv5/v6 多进程 AI 识别与一键合规流水线。</p>
               </div>
@@ -1374,27 +1392,8 @@
           <div class="glass-card">
             <div class="tool-tip">
               <span class="tool-tip-dot"></span>
-              <span>基于底层 OOXML 批量规整 Word 标题 1~6 的中英文字体、字号、加粗、颜色、段距与行距，自动清除主题色与手刷残余格式，保护图片、目录域与书签；支持独立运行及接入自动化流水线。</span>
+              <span>自动读取本机已安装字体，支持下拉自由选择中/西文字体、字号、字形、颜色、对齐与段距；可一键批量统一标题或全文字体，并将常用配置保存为个人排版方案，原文件零改动。</span>
             </div>
-            <datalist id="wfmt-cn-fonts">
-              <option value="黑体"></option>
-              <option value="宋体"></option>
-              <option value="仿宋_GB2312"></option>
-              <option value="楷体_GB2312"></option>
-              <option value="仿宋"></option>
-              <option value="楷体"></option>
-              <option value="微软雅黑"></option>
-              <option value="方正小标宋简体"></option>
-              <option value="华文中宋"></option>
-              <option value="等线"></option>
-            </datalist>
-            <datalist id="wfmt-en-fonts">
-              <option value="Times New Roman"></option>
-              <option value="Arial"></option>
-              <option value="Calibri"></option>
-              <option value="SimSun"></option>
-              <option value="Segoe UI"></option>
-            </datalist>
 
             <div class="form-grid">
               <div class="dropzone-picker">
@@ -1419,34 +1418,39 @@
                 <div class="wfmt-preview-list" id="wfmt-preview-list"></div>
               </div>
 
-              <div class="wfmt-preset-grid">
-                <button type="button" class="wfmt-preset-card active" data-wfmt-preset="tender" onclick="applyWordFormatPreset('tender')">
-                  <strong>招投标书规范</strong>
-                  <small>黑体多级标题（三号→四号→小四）+ 楷体四级 + 1.5 倍行距</small>
-                </button>
-                <button type="button" class="wfmt-preset-card" data-wfmt-preset="gov" onclick="applyWordFormatPreset('gov')">
-                  <strong>国标公文 GB/T 9704</strong>
-                  <small>一级黑体 / 二级楷体_GB2312 / 三级仿宋加粗（三号 + 28磅固定）</small>
-                </button>
-                <button type="button" class="wfmt-preset-card" data-wfmt-preset="report" onclick="applyWordFormatPreset('report')">
-                  <strong>现代技术报告</strong>
-                  <small>微软雅黑 + Arial 多级标题（小二→四号→小四→五号）+ 1.35 倍行距</small>
-                </button>
+              <div class="wfmt-toolbar-box">
+                <div class="wfmt-toolbar-row">
+                  <span class="wfmt-toolbar-label">批量选字体</span>
+                  <select id="wfmt-batch-cn" class="wfmt-font-select" data-font-kind="cn" aria-label="批量中文字体"></select>
+                  <select id="wfmt-batch-en" class="wfmt-font-select" data-font-kind="en" aria-label="批量西文字体"></select>
+                  <button type="button" class="btn-secondary wfmt-tool-btn" onclick="applyBatchWfmtFonts(false)">应用到全部标题</button>
+                  <button type="button" class="btn-secondary wfmt-tool-btn" onclick="applyBatchWfmtFonts(true)">同步到全文（含正文/表格）</button>
+                  <span class="wfmt-font-count-badge" id="wfmt-font-count-badge">内置常用字体</span>
+                </div>
+                <div class="wfmt-toolbar-row">
+                  <span class="wfmt-toolbar-label">我的方案</span>
+                  <select id="wfmt-scheme-select" onchange="onWfmtSchemeSelected(this.value)">
+                    <option value="">自由自定义（自动记忆当前配置）</option>
+                  </select>
+                  <button type="button" class="btn-secondary wfmt-tool-btn" onclick="openWfmtSaveSchemeModal()">保存当前为方案</button>
+                  <button type="button" class="btn-secondary wfmt-tool-btn" id="wfmt-del-scheme-btn" onclick="deleteSelectedWfmtScheme()" disabled>删除方案</button>
+                  <button type="button" class="btn-secondary wfmt-tool-btn" onclick="resetWordFormatDefaults()">恢复初始默认</button>
+                </div>
               </div>
 
               <div class="wfmt-matrix-wrap">
                 <table class="wfmt-matrix-table">
                   <thead>
                     <tr>
-                      <th style="width:82px">标题级别</th>
-                      <th style="width:130px">中文字体</th>
-                      <th style="width:136px">西文 / 数字字体</th>
-                      <th style="width:106px">字号</th>
+                      <th style="width:80px">标题级别</th>
+                      <th style="width:152px">中文字体</th>
+                      <th style="width:156px">西文 / 数字字体</th>
+                      <th style="width:112px">字号</th>
                       <th style="width:66px">字形</th>
                       <th style="width:44px">颜色</th>
                       <th style="width:82px">对齐</th>
-                      <th style="width:62px">段前(pt)</th>
-                      <th style="width:62px">段后(pt)</th>
+                      <th style="width:60px">段前(pt)</th>
+                      <th style="width:60px">段后(pt)</th>
                     </tr>
                   </thead>
                   <tbody id="wfmt-heading-tbody"></tbody>
@@ -1499,14 +1503,18 @@
               <div class="wfmt-sub-box" id="wfmt-body-opts">
                 <div class="input-group">
                   <label>正文参数</label>
-                  <input type="text" id="wfmt-body-cn" list="wfmt-cn-fonts" value="宋体" style="width:128px;min-width:110px;flex:0 0 auto" placeholder="中文字体">
-                  <input type="text" id="wfmt-body-en" list="wfmt-en-fonts" value="Times New Roman" style="width:142px;min-width:120px;flex:0 0 auto" placeholder="西文字体">
+                  <select id="wfmt-body-cn" class="wfmt-font-select" data-font-kind="cn" style="width:148px;min-width:128px;flex:0 0 auto" aria-label="正文中文字体"></select>
+                  <select id="wfmt-body-en" class="wfmt-font-select" data-font-kind="en" style="width:158px;min-width:136px;flex:0 0 auto" aria-label="正文西文字体"></select>
                   <select id="wfmt-body-size" style="width:112px;min-width:100px;flex:0 0 auto">
+                    <option value="22">二号 (22pt)</option>
+                    <option value="18">小二 (18pt)</option>
                     <option value="16">三号 (16pt)</option>
+                    <option value="15">小三 (15pt)</option>
                     <option value="14">四号 (14pt)</option>
                     <option value="12" selected>小四 (12pt)</option>
                     <option value="10.5">五号 (10.5pt)</option>
                     <option value="9">小五 (9pt)</option>
+                    <option value="7.5">六号 (7.5pt)</option>
                   </select>
                   <input type="color" id="wfmt-body-color" value="#000000" style="width:40px;height:38px;padding:2px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg)">
                   <label style="width:auto">首行缩进(字)</label>
@@ -1525,9 +1533,11 @@
               <div class="wfmt-sub-box" id="wfmt-table-opts">
                 <div class="input-group">
                   <label>表格参数</label>
-                  <input type="text" id="wfmt-tbl-cn" list="wfmt-cn-fonts" value="宋体" style="width:128px;min-width:110px;flex:0 0 auto" placeholder="中文字体">
-                  <input type="text" id="wfmt-tbl-en" list="wfmt-en-fonts" value="Times New Roman" style="width:142px;min-width:120px;flex:0 0 auto" placeholder="西文字体">
+                  <select id="wfmt-tbl-cn" class="wfmt-font-select" data-font-kind="cn" style="width:148px;min-width:128px;flex:0 0 auto" aria-label="表格中文字体"></select>
+                  <select id="wfmt-tbl-en" class="wfmt-font-select" data-font-kind="en" style="width:158px;min-width:136px;flex:0 0 auto" aria-label="表格西文字体"></select>
                   <select id="wfmt-tbl-size" style="width:112px;min-width:100px;flex:0 0 auto">
+                    <option value="16">三号 (16pt)</option>
+                    <option value="14">四号 (14pt)</option>
                     <option value="12">小四 (12pt)</option>
                     <option value="10.5" selected>五号 (10.5pt)</option>
                     <option value="9">小五 (9pt)</option>
@@ -1788,22 +1798,9 @@
               <div class="input-group" id="pipe-wfmt-opts" style="display:none">
                 <label>排版方案</label>
                 <select id="pipe-wfmt-preset" onchange="syncPipelineUI()">
-                  <option value="custom">同步「Word 排版规整」面板自定义配置</option>
-                  <option value="tender">招投标书规范（黑体多级标题）</option>
-                  <option value="gov">国标公文 GB/T 9704（三号 + 28磅）</option>
-                  <option value="report">现代技术报告（微软雅黑多级标题）</option>
+                  <option value="custom">同步「Word 排版规整」面板当前配置（推荐）</option>
                 </select>
-                <span id="pipe-wfmt-quick-flags" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
-                  <label class="checkbox-pill">
-                    <input type="checkbox" id="pipe-wfmt-body">
-                    <span>同时规整正文</span>
-                  </label>
-                  <label class="checkbox-pill">
-                    <input type="checkbox" id="pipe-wfmt-fake">
-                    <span>识别假标题并补大纲</span>
-                  </label>
-                </span>
-                <span class="inline-hint" id="pipe-wfmt-custom-hint">将直接沿用「Word 排版规整」页面中设置的 H1~H6 字体/字号/加粗与正文参数</span>
+                <span class="inline-hint" id="pipe-wfmt-custom-hint">可在「Word 排版规整」页面自由下拉选字体或保存多个自定义方案后在此切换</span>
               </div>
               <div class="input-group" id="pipe-p2i-opts">
                 <label>转图参数</label>
@@ -1894,6 +1891,6 @@
     </main>
   </div>
 
-  <script src="script.js?v=20"></script>
+  <script src="script.js?v=21"></script>
 </body>
 </html>

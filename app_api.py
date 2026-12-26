@@ -24,7 +24,7 @@ import bridge
 _logger = logging.getLogger("app_api")
 _ORIGINAL_POPEN = subprocess.Popen
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.6.1"
 
 # 按接口名延迟加载对应核心模块，避免应用启动时一次性导入全部重型库
 LAZY_MODULE_MAP = {
@@ -658,6 +658,185 @@ def get_system_status():
             },
         },
     }
+
+
+_system_fonts_cache: dict | None = None
+_system_fonts_lock = threading.Lock()
+
+_COMMON_CN_FONTS = (
+    "宋体",
+    "黑体",
+    "微软雅黑",
+    "仿宋",
+    "楷体",
+    "仿宋_GB2312",
+    "楷体_GB2312",
+    "等线",
+    "新宋体",
+    "方正小标宋简体",
+    "方正仿宋_GBK",
+    "方正黑体_GBK",
+    "方正楷体_GBK",
+    "华文中宋",
+    "华文宋体",
+    "华文仿宋",
+    "华文楷体",
+    "华文黑体",
+    "思源黑体 CN",
+    "思源宋体 CN",
+)
+
+_COMMON_EN_FONTS = (
+    "Times New Roman",
+    "Arial",
+    "Calibri",
+    "Cambria",
+    "Segoe UI",
+    "Consolas",
+    "Helvetica",
+    "Verdana",
+    "Georgia",
+    "Tahoma",
+    "Courier New",
+    "SimSun",
+    "Microsoft YaHei",
+)
+
+
+_win_gdi_state: tuple | None = None
+_win_gdi_lock = threading.Lock()
+
+
+def _get_win_gdi_font_enumerator():
+    """惰性初始化独立的 user32/gdi32 WinDLL 句柄与固定 ctypes 结构，避免并发修改全局 windll.argtypes 竞态。"""
+    global _win_gdi_state
+    with _win_gdi_lock:
+        if _win_gdi_state is not None:
+            return _win_gdi_state
+        import ctypes
+        from ctypes import wintypes
+
+        class _LOGFONTW(ctypes.Structure):
+            _fields_ = [
+                ("lfHeight", wintypes.LONG),
+                ("lfWidth", wintypes.LONG),
+                ("lfEscapement", wintypes.LONG),
+                ("lfOrientation", wintypes.LONG),
+                ("lfWeight", wintypes.LONG),
+                ("lfItalic", wintypes.BYTE),
+                ("lfUnderline", wintypes.BYTE),
+                ("lfStrikeOut", wintypes.BYTE),
+                ("lfCharSet", wintypes.BYTE),
+                ("lfOutPrecision", wintypes.BYTE),
+                ("lfClipPrecision", wintypes.BYTE),
+                ("lfQuality", wintypes.BYTE),
+                ("lfPitchAndFamily", wintypes.BYTE),
+                ("lfFaceName", wintypes.WCHAR * 32),
+            ]
+
+        font_enum_proc_w = ctypes.WINFUNCTYPE(
+            ctypes.c_int,
+            ctypes.POINTER(_LOGFONTW),
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.LPARAM,
+        )
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        user32.GetDC.argtypes = [wintypes.HWND]
+        user32.GetDC.restype = wintypes.HDC
+        user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        user32.ReleaseDC.restype = ctypes.c_int
+        gdi32.EnumFontFamiliesExW.argtypes = [
+            wintypes.HDC,
+            ctypes.POINTER(_LOGFONTW),
+            font_enum_proc_w,
+            wintypes.LPARAM,
+            wintypes.DWORD,
+        ]
+        gdi32.EnumFontFamiliesExW.restype = ctypes.c_int
+        _win_gdi_state = (ctypes, _LOGFONTW, font_enum_proc_w, user32, gdi32)
+        return _win_gdi_state
+
+
+def _enumerate_windows_font_families() -> list[str]:
+    if sys.platform != "win32":
+        return []
+    ctypes, logfont_cls, font_enum_proc_w, user32, gdi32 = _get_win_gdi_font_enumerator()
+
+    names: set[str] = set()
+
+    def _callback(lf_ptr, _tm_ptr, _font_type, _lparam):
+        try:
+            name = (lf_ptr.contents.lfFaceName or "").strip()
+            if name and not name.startswith("@"):
+                names.add(name)
+        except Exception:
+            pass
+        return 1
+
+    hdc = user32.GetDC(None)
+    if not hdc:
+        return []
+    try:
+        lf = logfont_cls()
+        lf.lfCharSet = 1  # DEFAULT_CHARSET
+        cb = font_enum_proc_w(_callback)
+        gdi32.EnumFontFamiliesExW(hdc, ctypes.byref(lf), cb, 0, 0)
+    finally:
+        user32.ReleaseDC(None, hdc)
+    return sorted(names, key=lambda s: s.lower())
+
+
+@bridge.expose
+def get_system_fonts() -> dict:
+    """枚举本机已安装的中/西文字体家族，供 Word 排版下拉选择框使用。"""
+    global _system_fonts_cache
+    with _system_fonts_lock:
+        if _system_fonts_cache is not None:
+            return {
+                "status": "success",
+                "msg": "ok",
+                "data": _system_fonts_cache,
+            }
+
+        enum_ok = True
+        try:
+            all_names = _enumerate_windows_font_families()
+        except Exception as exc:
+            _logger.warning("枚举系统字体失败，将回退至内置常用字体列表: %s", exc)
+            all_names = []
+            enum_ok = False
+
+        def _has_cjk(text: str) -> bool:
+            return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+        cn_rank = {name: i for i, name in enumerate(_COMMON_CN_FONTS)}
+        en_rank = {name.lower(): i for i, name in enumerate(_COMMON_EN_FONTS)}
+
+        installed_cn = sorted(
+            [n for n in all_names if _has_cjk(n)],
+            key=lambda n: (cn_rank.get(n, 10000), n),
+        )
+        installed_en = sorted(
+            [n for n in all_names if not _has_cjk(n)],
+            key=lambda n: (en_rank.get(n.lower(), 10000), n.lower()),
+        )
+
+        payload = {
+            "installed_cn": installed_cn,
+            "installed_en": installed_en,
+            "common_cn": list(_COMMON_CN_FONTS),
+            "common_en": list(_COMMON_EN_FONTS),
+        }
+        # 仅在枚举未发生异常（且 Windows 下确实拿到字体或非 Windows）时写入缓存，防止瞬时异常永久毒化缓存
+        if enum_ok and (sys.platform != "win32" or bool(all_names)):
+            _system_fonts_cache = payload
+        return {
+            "status": "success",
+            "msg": f"已加载本机字体（中文 {len(installed_cn)} 款，西文 {len(installed_en)} 款）",
+            "data": payload,
+        }
 
 
 _com_lock = threading.Lock()
